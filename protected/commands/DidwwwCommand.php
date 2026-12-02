@@ -100,7 +100,7 @@ class DidwwwCommand extends ConsoleCommand
                         //adiciona a recarga e pagamento do custo de ativaçao
                         if ($did->connection_charge > 0) {
                             UserCreditManager::releaseUserCredit(
-                                $model->id_user,
+                                $did->id_user,
                                 $did->connection_charge,
                                 Yii::t('zii', 'Activation DID') . ' ' . $did->did,
                                 0
