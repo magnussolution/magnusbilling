@@ -88,7 +88,7 @@ class DidwwController extends Controller
     public function confirmeDid($id_did)
     {
 
-        if (! is_numeric($id_did)) {
+        if (! is_string($id_did) || ! preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $id_did)) {
             exit;
         }
 
@@ -217,7 +217,7 @@ class DidwwController extends Controller
     public function getDids($id_city)
     {
 
-        if (! is_numeric($id_city)) {
+        if (! is_string($id_city) || ! preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $id_city)) {
             exit;
         }
 
