@@ -39,6 +39,12 @@ Ext.define('MBilling.model.Diddestination', {
         name: 'id_did',
         type: 'int'
     }, {
+        name: 'id_ia_agent',
+        type: 'int'
+    }, {
+        name: 'idIaAgentname',
+        type: 'string'
+    }, {
         name: 'destination',
         type: 'string'
     }, {

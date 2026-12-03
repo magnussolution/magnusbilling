@@ -302,8 +302,8 @@ class CalcAgi
         $agi->verbose('Update System', 6);
 
         $id_offer              = $MAGNUS->id_offer;
-        $additional_grace_time = $this->tariffObj[0]['additional_grace'];
-        $package_offer         = $this->tariffObj[0]['package_offer'];
+        $additional_grace_time = is_numeric($this->tariffObj[0]['additional_grace']) ? $this->tariffObj[0]['additional_grace'] : 0;
+        $package_offer         = is_numeric($this->tariffObj[0]['package_offer']) ? $this->tariffObj[0]['package_offer'] : 0;
         $sessiontime           = $this->answeredtime;
         $dialstatus            = $this->dialstatus;
 

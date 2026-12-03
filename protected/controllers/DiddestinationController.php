@@ -27,6 +27,7 @@ class DiddestinationController extends Controller
     public $extraValues    = [
         'idUser'  => 'username',
         'idDid'   => 'did',
+        'idIaAgent' => 'name',
         'idIvr'   => 'name',
         'idQueue' => 'name',
         'idSip'   => 'name',
@@ -87,8 +88,10 @@ class DiddestinationController extends Controller
             $userId = (int) Yii::app()->session['id_user'];
             $didId = array_key_exists('id_did', $values)
                 ? $values['id_did'] : ($current !== null ? $current->id_did : null);
-            if ($userId <= 0 || ! is_scalar($didId)
-                || ($current !== null && (int) $current->id_user !== $userId)) {
+            if (
+                $userId <= 0 || ! is_scalar($didId)
+                || ($current !== null && (int) $current->id_user !== $userId)
+            ) {
                 $this->sendError('Invalid or unauthorized record.');
             }
             $did = Did::model()->findByPk((int) $didId);
@@ -152,6 +155,17 @@ class DiddestinationController extends Controller
                     $model = Queue::model()->findByPk((int) $values['id_queue']);
                     $name  = 'QUEUE';
                     break;
+                case '12':
+                    $agent = Iaagent::model()->findByPk(isset($values['id_ia_agent']) ? (int) $values['id_ia_agent'] : 0);
+                    $did   = Did::model()->findByPk(isset($values['id_did']) ? (int) $values['id_did'] : 0);
+                    if (
+                        ! isset($agent->id) || ! isset($did->id) || (int) $agent->activated !== 1
+                        || (int) $agent->id_user !== (int) $values['id_user']
+                        || (int) $agent->id_user !== (int) $did->id_user
+                    ) {
+                        $this->sendError('Select an active AI agent owned by the DID owner.');
+                    }
+                    break;
             }
 
             if (isset($name) && (! isset($model->id_user) || $values['id_user'] != $model->id_user)) {
@@ -180,6 +194,19 @@ class DiddestinationController extends Controller
                     $id_queue = isset($values['id_queue']) ? $values['id_queue'] : $modelDiddestination->id_queue;
                     $model    = Queue::model()->findByPk((int) $id_queue);
                     $name     = 'QUEUE';
+                    break;
+                case '12':
+                    $idAgent = isset($values['id_ia_agent']) ? (int) $values['id_ia_agent'] : (int) $modelDiddestination->id_ia_agent;
+                    $idDid   = isset($values['id_did']) ? (int) $values['id_did'] : (int) $modelDiddestination->id_did;
+                    $agent   = Iaagent::model()->findByPk($idAgent);
+                    $did     = Did::model()->findByPk($idDid);
+                    if (
+                        ! isset($agent->id) || ! isset($did->id) || (int) $agent->activated !== 1
+                        || (int) $agent->id_user !== (int) $id_user
+                        || (int) $agent->id_user !== (int) $did->id_user
+                    ) {
+                        $this->sendError('Select an active AI agent owned by the DID owner.');
+                    }
                     break;
             }
 
@@ -341,10 +368,12 @@ class DiddestinationController extends Controller
         $allowedRelationFields = ['idUser.username' => true];
 
         foreach ($filters as $filter) {
-            if (! is_object($filter)
+            if (
+                ! is_object($filter)
                 || ! isset($filter->type)
                 || ! isset($filter->field)
-                || ! is_string($filter->field)) {
+                || ! is_string($filter->field)
+            ) {
                 return false;
             }
 
@@ -403,8 +432,8 @@ class DiddestinationController extends Controller
         $criteria->addInCondition('t.id', $candidateIds);
         $criteria->addCondition(
             't.id_user IN (SELECT id FROM pkg_user WHERE id_group IN ('
-            . 'SELECT gug.id_group FROM pkg_group_user_group gug '
-            . 'WHERE gug.id_group_user = :bulkDestinationDidAdminGroup))'
+                . 'SELECT gug.id_group FROM pkg_group_user_group gug '
+                . 'WHERE gug.id_group_user = :bulkDestinationDidAdminGroup))'
         );
         $criteria->params[':bulkDestinationDidAdminGroup'] = (int) Yii::app()->session['id_group'];
 

@@ -524,6 +524,95 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.20';
             $this->update($version);
         }
+
+        //2026-12-02
+        if ($version == '8.0.0.20') {
+            $this->logMessage('Applying database migration 8.0.0.20 -> 8.0.0.21 for native AI agents.');
+
+            $this->executeDB(
+                "CREATE TABLE IF NOT EXISTS `pkg_ia_agent` (
+                    `id` int(11) NOT NULL AUTO_INCREMENT,
+                    `id_user` int(11) NOT NULL,
+                    `name` varchar(100) NOT NULL,
+                    `model` varchar(80) NOT NULL DEFAULT 'gpt-realtime-2.1-mini',
+                    `language` varchar(20) NOT NULL DEFAULT 'pt-BR',
+                    `voice` varchar(80) NOT NULL DEFAULT 'marin',
+                    `activated` tinyint(1) NOT NULL DEFAULT '1',
+                    `record_call` tinyint(1) NOT NULL DEFAULT '0',
+                    `backend_url` varchar(512) NOT NULL DEFAULT '',
+                    PRIMARY KEY (`id`),
+                    KEY `idx_ia_agent_user` (`id_user`),
+                    CONSTRAINT `fk_ia_agent_user` FOREIGN KEY (`id_user`) REFERENCES `pkg_user` (`id`)
+                        ON DELETE RESTRICT ON UPDATE RESTRICT
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+
+            if (! $this->columnExists('pkg_ia_agent', 'backend_url')) {
+                $this->executeDB(
+                    "ALTER TABLE `pkg_ia_agent` ADD `backend_url` varchar(512) NOT NULL DEFAULT ''"
+                );
+            }
+            if (! $this->indexExists('pkg_ia_agent', 'idx_ia_agent_user')) {
+                $this->executeDB(
+                    'ALTER TABLE `pkg_ia_agent` ADD KEY `idx_ia_agent_user` (`id_user`)'
+                );
+            }
+            if (! $this->constraintExists('pkg_ia_agent', 'fk_ia_agent_user')) {
+                $this->executeDB(
+                    'ALTER TABLE `pkg_ia_agent` ADD CONSTRAINT `fk_ia_agent_user`' .
+                        ' FOREIGN KEY (`id_user`) REFERENCES `pkg_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT'
+                );
+            }
+
+            if (! $this->columnExists('pkg_did_destination', 'id_ia_agent')) {
+                $this->executeDB(
+                    'ALTER TABLE `pkg_did_destination` ADD `id_ia_agent` int(11) DEFAULT NULL AFTER `voip_call`'
+                );
+            }
+            if (! $this->indexExists('pkg_did_destination', 'idx_did_destination_ia_agent')) {
+                $this->executeDB(
+                    'ALTER TABLE `pkg_did_destination` ADD KEY `idx_did_destination_ia_agent` (`id_ia_agent`)'
+                );
+            }
+            if (! $this->constraintExists('pkg_did_destination', 'fk_did_destination_ia_agent')) {
+                $this->executeDB(
+                    'ALTER TABLE `pkg_did_destination` ADD CONSTRAINT `fk_did_destination_ia_agent`' .
+                        ' FOREIGN KEY (`id_ia_agent`) REFERENCES `pkg_ia_agent` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT'
+                );
+            }
+
+            $moduleId = (int) Yii::app()->db->createCommand(
+                "SELECT id FROM `pkg_module` WHERE `module` = 'iaagent' LIMIT 1"
+            )->queryScalar();
+            if ($moduleId === 0) {
+                $this->executeDB(
+                    'INSERT INTO `pkg_module` (`text`, `module`, `icon_cls`, `id_module`, `priority`)' .
+                        ' SELECT ' . Yii::app()->db->quoteValue("t('AI Agents')") . ", 'iaagent', 'x-fa fa-desktop', 5, 17" .
+                        ' FROM DUAL WHERE NOT EXISTS (' .
+                        " SELECT 1 FROM `pkg_module` WHERE `module` = 'iaagent'" .
+                        ')'
+                );
+                $moduleId = (int) Yii::app()->db->createCommand(
+                    "SELECT id FROM `pkg_module` WHERE `module` = 'iaagent' LIMIT 1"
+                )->queryScalar();
+            }
+            if ($moduleId <= 0) {
+                throw new RuntimeException('Unable to register the iaagent menu module.');
+            }
+            $groupModuleCommand = Yii::app()->db->createCommand(
+                "INSERT INTO `pkg_group_module` (`id_group`, `id_module`, `action`, `show_menu`, `createShortCut`, `createQuickStart`)
+                 SELECT 1, :moduleIdInsert, 'crud', 1, 0, 0 FROM DUAL
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM `pkg_group_module` WHERE `id_group` = 1 AND `id_module` = :moduleIdExists
+                 )"
+            );
+            $groupModuleCommand->bindValue(':moduleIdInsert', $moduleId, PDO::PARAM_INT);
+            $groupModuleCommand->bindValue(':moduleIdExists', $moduleId, PDO::PARAM_INT);
+            $groupModuleCommand->execute();
+
+            $version = '8.0.0.21';
+            $this->update($version);
+        }
     }
 
 
@@ -556,6 +645,17 @@ class UpdateMysqlCommand extends CConsoleCommand
         );
         $command->bindValue(':tableName', $table, PDO::PARAM_STR);
         $command->bindValue(':indexName', $index, PDO::PARAM_STR);
+        return (int) $command->queryScalar() > 0;
+    }
+
+    private function constraintExists($table, $constraint)
+    {
+        $command = Yii::app()->db->createCommand(
+            'SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+             WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = :tableName AND CONSTRAINT_NAME = :constraintName'
+        );
+        $command->bindValue(':tableName', $table, PDO::PARAM_STR);
+        $command->bindValue(':constraintName', $constraint, PDO::PARAM_STR);
         return (int) $command->queryScalar() > 0;
     }
 

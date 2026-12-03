@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Modelo para a tabela "Diddestination".
  * =======================================
@@ -55,7 +56,7 @@ class Diddestination extends Model
     {
         $rules = [
             ['id_user', 'required'],
-            ['id_user, id_queue, id_sip, id_ivr, id_did, priority, activated, secondusedreal, voip_call', 'numerical', 'integerOnly' => true],
+            ['id_user, id_queue, id_sip, id_ivr, id_did, id_ia_agent, priority, activated, secondusedreal, voip_call', 'numerical', 'integerOnly' => true],
             ['destination', 'length', 'max' => 120],
             ['context', 'safe'],
         ];
@@ -72,6 +73,7 @@ class Diddestination extends Model
             'idUser'  => [self::BELONGS_TO, 'User', 'id_user'],
             'idIvr'   => [self::BELONGS_TO, 'Ivr', 'id_ivr'],
             'idQueue' => [self::BELONGS_TO, 'Queue', 'id_queue'],
+            'idIaAgent' => [self::BELONGS_TO, 'Iaagent', 'id_ia_agent'],
             'idSip'   => [self::BELONGS_TO, 'Sip', 'id_sip'],
         ];
     }

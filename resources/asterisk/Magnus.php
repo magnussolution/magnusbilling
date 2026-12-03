@@ -244,6 +244,8 @@ class Magnus
             $this->is_callingcard = true;
         }
 
+
+
         if ($this->dnid == '*150') {
             $agi->verbose("SAY BALANCE : $this->credit ", 10);
             $this->credit = number_format($this->credit, 2);
@@ -267,8 +269,14 @@ class Magnus
             $this->hangup($agi);
         }
 
+
         $this->destination = preg_replace('/\#|\*|\-|\.|\(|\)/', '', $this->destination);
         $this->dnid        = preg_replace('/\#|\*|\-|\.|\(|\)/', '', $this->dnid);
+
+        if (is_numeric($this->destination)) {
+            $agi->verbose("The dialled number is not numeric " . $this->destination, 10);
+            $this->hangup($agi);
+        }
 
         if ($this->destination <= 0) {
             $prompt = "prepaid-invalid-digits";

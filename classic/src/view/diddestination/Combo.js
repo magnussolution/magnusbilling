@@ -57,6 +57,10 @@ Ext.define('MBilling.view.diddestination.Combo', {
             id: '11',
             name: t('Multiples IPs'),
             showFields: ['voip_call', 'destination', 'id_did', 'id_user', 'activated']
+        }, {
+            id: '12',
+            name: t('AI Agent'),
+            showFields: ['voip_call', 'id_ia_agent', 'id_user', 'activated']
         }]
     }
 });

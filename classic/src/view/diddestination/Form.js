@@ -23,7 +23,7 @@ Ext.define('MBilling.view.diddestination.Form', {
     alias: 'widget.diddestinationform',
     fieldsHideUpdateLot: ['id_user', 'id_did'],
     fieldsHideEdit: ['id_user', 'id_did'],
-    initComponent: function() {
+    initComponent: function () {
         var me = this;
         me.items = [{
             xtype: 'didlookup',
@@ -85,6 +85,12 @@ Ext.define('MBilling.view.diddestination.Form', {
                 ownerForm: me,
                 name: 'id_sip',
                 fieldLabel: t('Sip user'),
+                allowBlank: true
+            }, {
+                xtype: 'iaagentlookup',
+                ownerForm: me,
+                name: 'id_ia_agent',
+                fieldLabel: t('AI Agent'),
                 allowBlank: true
             }, {
                 xtype: 'textarea',
