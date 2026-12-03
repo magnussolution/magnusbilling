@@ -273,7 +273,7 @@ class Magnus
         $this->destination = preg_replace('/\#|\*|\-|\.|\(|\)/', '', $this->destination);
         $this->dnid        = preg_replace('/\#|\*|\-|\.|\(|\)/', '', $this->dnid);
 
-        if (is_numeric($this->destination)) {
+        if (!is_numeric($this->destination)) {
             $agi->verbose("The dialled number is not numeric " . $this->destination, 10);
             $this->hangup($agi);
         }
