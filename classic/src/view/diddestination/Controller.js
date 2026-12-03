@@ -46,58 +46,18 @@ Ext.define('MBilling.view.diddestination.Controller', {
     },
     onEdit: function () {
         var me = this,
-            form = me.formPanel.getForm(),
-            record = me.list.getSelectionModel().getSelection()[0];
-        method = record ? record.get('voip_call') : t('PJSIP');
-        switch (method) {
-            case 0:
-                method = t('Call to PSTN');
-                break;
-            case 1:
-                method = t('PJSIP');
-                break;
-            case 2:
-                method = t('IVR');
-                break;
-            case 3:
-                method = 'CallingCard';
-                break;
-            case 4:
-                method = t('Direct extension');
-                break;
-            case 5:
-                method = t('CID Callback');
-                break;
-            case 6:
-                method = t('0800 Callback');
-                break;
-            case 7:
-                method = t('Queue');
-                break;
-            case 8:
-                method = t('SIP group');
-                break;
-            case 9:
-                method = t('Custom');
-                break;
-            case 10:
-                method = t('Context');
-                break;
-            case 11:
-                method = t('Multiples IPs');
-                break;
-        }
-        showFields = me.formPanel.down('didtypecombo').store.findRecord('name', method).getData().showFields;
-        me.showFieldsRelated(showFields);
+            record = me.list.getSelectionModel().getSelection()[0],
+            typeCombo = me.formPanel.down('didtypecombo'),
+            type = record ? record.get('voip_call') : 1,
+            typeRecord = typeCombo.store.findRecord('id', String(type));
+        me.showFieldsRelated(typeRecord ? typeRecord.get('showFields') : ['voip_call', 'id_did', 'id_user', 'activated']);
         me.callParent(arguments);
     },
     onNew: function () {
         var me = this,
-            form = me.formPanel.getForm(),
-            record = me.list.getSelectionModel().getSelection()[0];
-        method = t('PJSIP');
-        showFields = me.formPanel.down('didtypecombo').store.findRecord('name', method).getData().showFields;
-        me.showFieldsRelated(showFields);
+            typeCombo = me.formPanel.down('didtypecombo'),
+            typeRecord = typeCombo.store.findRecord('id', '1');
+        me.showFieldsRelated(typeRecord ? typeRecord.get('showFields') : ['voip_call', 'id_sip', 'id_did', 'id_user', 'activated', 'priority']);
         me.callParent(arguments);
     }
 });

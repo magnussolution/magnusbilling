@@ -295,6 +295,9 @@ Ext.define('Helper.Util', {
             case 11:
                 value = t('Multiples IPs');
                 break;
+            case 12:
+                value = t('IA Agent');
+                break;
         }
         return value;
     },

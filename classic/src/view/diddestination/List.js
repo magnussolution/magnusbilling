@@ -69,7 +69,8 @@ Ext.define('MBilling.view.diddestination.List', {
                     [8, t('SIP group')],
                     [9, t('Custom')],
                     [10, t('Context')],
-                    [11, t('Multiples IPs')]
+                    [11, t('Multiples IPs')],
+                    [12, t('IA Agent')]
                 ]
             }
         }, {

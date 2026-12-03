@@ -288,6 +288,7 @@ class DidAgi
             9 => 'Custom',
             10 => 'Dialplan',
             11 => 'Multiple IPs',
+            12 => 'AI agent',
         ];
         $agi->verboseEvent('DID', 'DID_ROUTE_SELECTED', 'The DID routing type was selected.', 3, [
             'did' => $this->did,
@@ -611,10 +612,31 @@ class DidAgi
                         continue;
                     }
                 }
+                /* Native AI agent */ else if ($inst_listdestination['voip_call'] == 12) {
+                    require_once __DIR__ . '/IaagentAgi.php';
+                    $this->did_voip_model_sip_account = '';
+                    $result = IaagentAgi::dial($agi, $MAGNUS, $this->did, $inst_listdestination, $this->modelDid->id_user);
+                    $answeredtime = $result['answeredtime'];
+                    $dialstatus = $result['dialstatus'];
+                    if ($this->parseDialStatus($agi, $dialstatus, $answeredtime) != true) {
+                        $answeredtime = 0;
+                        continue;
+                    }
+                }
                 /* Call to custom dial*/ else if ($inst_listdestination['voip_call'] == 9) {
                     $agi->verbose("DID destination type CUSTOM ", 6);
                     //SMS@O numero %callerid% acabou de  ligar.
-                    if (strtoupper(substr($inst_listdestination['destination'], 0, 3)) == 'SMS') {
+                    if (strtoupper(trim($inst_listdestination['destination'])) === 'IAAGENT') {
+                        require_once __DIR__ . '/IaagentAgi.php';
+                        $this->did_voip_model_sip_account = '';
+                        $result = IaagentAgi::dial($agi, $MAGNUS, $this->did, $inst_listdestination, $this->modelDid->id_user);
+                        $answeredtime = $result['answeredtime'];
+                        $dialstatus = $result['dialstatus'];
+                        if ($this->parseDialStatus($agi, $dialstatus, $answeredtime) != true) {
+                            $answeredtime = 0;
+                            continue;
+                        }
+                    } elseif (strtoupper(substr($inst_listdestination['destination'], 0, 3)) == 'SMS') {
                         //url format ->  SMS|Text|trunkname
                         $sms = explode('|', $inst_listdestination['destination']);
 
