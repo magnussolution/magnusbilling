@@ -23,6 +23,7 @@ class HttpRequest extends CHttpRequest
         $allow = [
             'molpay',
             'whatsappwebhook',
+            'iaagentwebhook'
         ];
         if (in_array($controller, $allow)) {
             return;
