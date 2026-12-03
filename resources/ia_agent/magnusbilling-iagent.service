@@ -1,0 +1,22 @@
+[Unit]
+Description=MagnusBilling OpenAI Realtime SIP control (PHP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/php /var/www/html/mbilling/resources/ia_agent/worker.php
+Restart=always
+RestartSec=3
+KillMode=control-group
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/asterisk/magnusbilling-iagent
+
+[Install]
+WantedBy=multi-user.target

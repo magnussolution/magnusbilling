@@ -28,9 +28,6 @@ Ext.define('MBilling.model.Iaagent', {
     }, {
         name: 'backend_url',
         type: 'string'
-    }, {
-        name: 'share_openai_credentials',
-        type: 'int'
     }, 'idUserusername'],
     proxy: {
         type: 'uxproxy',
