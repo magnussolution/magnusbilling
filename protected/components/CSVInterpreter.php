@@ -11,13 +11,26 @@ class CSVInterpreter
     private $enclosure;
     private $escape;
     private $columns;
+    private $lineTerminator = '\\r\\n';
 
     public function __construct($filename, $delimiter = ",", $enclosure = "\"", $escape = "/")
     {
         if (file_exists($filename)) {
             $handle = fopen($filename, 'r');
             if (($line1 = fgets($handle)) !== false) {
-                $this->columns = explode($delimiter, trim($line1));
+                // Files saved by Excel/LibreOffice often start with a UTF-8 BOM
+                $line1 = preg_replace('/^\xEF\xBB\xBF/', '', $line1);
+                // CRLF (Windows) or LF (Linux/macOS) line endings
+                $this->lineTerminator = substr($line1, -2) === "\r\n" ? '\\r\\n' : '\\n';
+                $line1 = trim($line1);
+                // Excel in many locales saves CSV with ";" instead of ","
+                if ($delimiter === ',' && strpos($line1, ',') === false && strpos($line1, ';') !== false) {
+                    $delimiter = ';';
+                }
+                // Header names may be quoted, e.g. a file exported by MagnusBilling itself
+                $this->columns = array_map(function ($column) use ($enclosure) {
+                    return trim(trim($column), $enclosure);
+                }, explode($delimiter, $line1));
             } else {
                 $this->addError('The file cannot be read');
             }
@@ -49,6 +62,7 @@ class CSVInterpreter
                 'delimiter' => $this->delimiter,
                 'enclosure' => $this->enclosure,
                 'escape'    => $this->escape,
+                'lineTerminator' => $this->lineTerminator,
             ],
         ];
     }
