@@ -51,7 +51,8 @@ class CSVActiveRecorder
             " INTO TABLE " . $tableName .
             " CHARACTER SET UTF8 " .
             " FIELDS TERMINATED BY '" . $this->data['boundaries']['delimiter'] . "'" .
-            " LINES TERMINATED BY '\\r\\n'" .
+            " OPTIONALLY ENCLOSED BY '\"'" .
+            " LINES TERMINATED BY '" . ($this->data['boundaries']['lineTerminator'] ?? '\\r\\n') . "'" .
             " IGNORE 1 LINES";
 
         $sql .= " (" . implode(
