@@ -14,6 +14,11 @@
  * 2026
  */
 Locale.load({
+    'Summary Day Prefix': 'Tagesübersicht nach Präfix',
+    'Summary Month Prefix': 'Monatsübersicht nach Präfix',
+    'Summary per Prefix': 'Übersicht nach Präfix',
+    'Gross profit': 'Bruttogewinn',
+    'Markup %': 'Aufschlag %',
     'Endpoint Details': 'Endpunktdetails',
     "Invalid request parameters. Check the submitted values.": "Ungültige Anfrageparameter. Prüfen Sie die übermittelten Werte.",
     "Access denied for module \"{module}\".": "Zugriff auf das Modul \"{module}\" verweigert.",

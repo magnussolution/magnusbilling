@@ -630,6 +630,115 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.22';
             $this->update($version);
         }
+
+        //2026-12-08
+        if ($version == '8.0.0.22') {
+            $this->logMessage('Applying database migration 8.0.0.22 -> 8.0.0.23 for CDR prefix summaries.');
+
+            $summaryTables = [
+                'pkg_cdr_summary_day_prefix' => "CREATE TABLE IF NOT EXISTS `pkg_cdr_summary_day_prefix` (
+                    `id` int NOT NULL AUTO_INCREMENT,
+                    `day` varchar(10) NOT NULL,
+                    `id_prefix` int NOT NULL,
+                    `sessiontime` bigint NOT NULL,
+                    `aloc_all_calls` int NOT NULL,
+                    `nbcall` int NOT NULL,
+                    `nbcall_fail` int NOT NULL DEFAULT '0',
+                    `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_day_prefix` (`day`,`id_prefix`),
+                    KEY `day` (`day`),
+                    KEY `id_prefix` (`id_prefix`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3",
+                'pkg_cdr_summary_month_prefix' => "CREATE TABLE IF NOT EXISTS `pkg_cdr_summary_month_prefix` (
+                    `id` int NOT NULL AUTO_INCREMENT,
+                    `month` varchar(20) NOT NULL,
+                    `id_prefix` int NOT NULL,
+                    `sessiontime` bigint NOT NULL,
+                    `aloc_all_calls` int NOT NULL,
+                    `nbcall` int NOT NULL,
+                    `nbcall_fail` int NOT NULL DEFAULT '0',
+                    `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_month_prefix` (`month`,`id_prefix`),
+                    KEY `month` (`month`),
+                    KEY `id_prefix` (`id_prefix`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3",
+                'pkg_cdr_summary_prefix' => "CREATE TABLE IF NOT EXISTS `pkg_cdr_summary_prefix` (
+                    `id` int NOT NULL AUTO_INCREMENT,
+                    `id_prefix` int NOT NULL,
+                    `sessiontime` bigint NOT NULL,
+                    `aloc_all_calls` int NOT NULL,
+                    `nbcall` int NOT NULL,
+                    `nbcall_fail` int NOT NULL DEFAULT '0',
+                    `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+                    `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_summary_prefix` (`id_prefix`),
+                    KEY `id_prefix` (`id_prefix`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3",
+            ];
+            foreach ($summaryTables as $table => $sql) {
+                $this->executeDB($sql);
+            }
+
+            $summaryIndexes = [
+                ['pkg_cdr_summary_day_prefix', 'uq_day_prefix', ['day', 'id_prefix']],
+                ['pkg_cdr_summary_month_prefix', 'uq_month_prefix', ['month', 'id_prefix']],
+                ['pkg_cdr_summary_prefix', 'uq_summary_prefix', ['id_prefix']],
+            ];
+            foreach ($summaryIndexes as $summaryIndex) {
+                $this->ensureSummaryUniqueIndex($summaryIndex[0], $summaryIndex[1], $summaryIndex[2]);
+            }
+
+            $modules = [
+                ["t('Summary Day Prefix')", 'callsummarydayprefix', 15],
+                ["t('Summary Month Prefix')", 'callsummarymonthprefix', 16],
+                ["t('Summary per Prefix')", 'callsummaryperprefix', 17],
+            ];
+            foreach ($modules as $module) {
+                $command = Yii::app()->db->createCommand(
+                    'INSERT INTO `pkg_module` (`text`, `module`, `icon_cls`, `id_module`, `priority`)
+                     SELECT :text, :module, \'x-fa fa-desktop\', 9, :priority FROM DUAL
+                     WHERE NOT EXISTS (SELECT 1 FROM `pkg_module` WHERE `module` = :existingModule)'
+                );
+                $command->bindValue(':text', $module[0], PDO::PARAM_STR);
+                $command->bindValue(':module', $module[1], PDO::PARAM_STR);
+                $command->bindValue(':priority', $module[2], PDO::PARAM_INT);
+                $command->bindValue(':existingModule', $module[1], PDO::PARAM_STR);
+                $command->execute();
+
+                $moduleId = (int) Yii::app()->db->createCommand(
+                    'SELECT id FROM `pkg_module` WHERE `module` = :module LIMIT 1'
+                )->queryScalar([':module' => $module[1]]);
+                if ($moduleId <= 0) {
+                    throw new RuntimeException('Unable to register prefix summary module ' . $module[1] . '.');
+                }
+                $permission = Yii::app()->db->createCommand(
+                    "INSERT INTO `pkg_group_module`
+                        (`id_group`, `id_module`, `action`, `show_menu`, `createShortCut`, `createQuickStart`)
+                     SELECT 1, :moduleIdInsert, 'r', 1, 1, 1 FROM DUAL
+                     WHERE NOT EXISTS (
+                         SELECT 1 FROM `pkg_group_module`
+                         WHERE `id_group` = 1 AND `id_module` = :moduleIdExists
+                     )"
+                );
+                $permission->bindValue(':moduleIdInsert', $moduleId, PDO::PARAM_INT);
+                $permission->bindValue(':moduleIdExists', $moduleId, PDO::PARAM_INT);
+                $permission->execute();
+            }
+
+            $version = '8.0.0.23';
+            $this->update($version);
+        }
     }
 
 

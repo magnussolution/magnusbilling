@@ -6,6 +6,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
 {
     const DAY_USER = 'pkg_cdr_summary_day_user';
     const DAY_TRUNK = 'pkg_cdr_summary_day_trunk';
+    const DAY_PREFIX = 'pkg_cdr_summary_day_prefix';
     const DAY_AGENT = 'pkg_cdr_summary_day_agent';
     const MONTH_DID = 'pkg_cdr_summary_month_did';
 
@@ -14,6 +15,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
     private $affectedDays = [];
     private $affectedUserIds = [];
     private $affectedTrunkIds = [];
+    private $affectedPrefixIds = [];
 
     public function run($args)
     {
@@ -30,14 +32,17 @@ class SummaryTablesCdrCommand extends CConsoleCommand
 
         $this->perDayUser();
         $this->perDayTrunk();
+        $this->perDayPrefix();
         $this->perDayAgent();
         $this->collectAffectedDimensions();
         $this->perDay();
         $this->perMonth();
         $this->perMonthUser();
         $this->perMonthTrunk();
+        $this->perMonthPrefix();
         $this->perUser();
         $this->perTrunk();
+        $this->perPrefix();
         $this->perMonthDid();
     }
 
@@ -127,6 +132,50 @@ class SummaryTablesCdrCommand extends CConsoleCommand
             throw $e;
         }
         $this->log('perDayTrunk incremental');
+    }
+
+    public function perDayPrefix()
+    {
+        $checkpoint = $this->getCheckpoint(self::DAY_PREFIX);
+        $maxCdrId = $this->maxId('pkg_cdr');
+        $maxFailedId = $this->maxId('pkg_cdr_failed');
+        if ($this->isBackfill || $checkpoint === false) {
+            $this->addAffectedDay($this->day);
+            $this->collectExistingIds(self::DAY_PREFIX, 'id_prefix', $this->day, 'prefix');
+            $tx = Yii::app()->db->beginTransaction();
+            try {
+                $this->deleteDay(self::DAY_PREFIX, $this->day);
+                $this->upsertDayPrefix(0, $maxCdrId, 0, $maxFailedId, $this->day, $this->nextDay($this->day));
+                $this->finalizeDayPrefix([$this->day]);
+                if (!$this->isBackfill) {
+                    $this->saveCheckpoint(self::DAY_PREFIX, $maxCdrId, $maxFailedId);
+                }
+                $tx->commit();
+            } catch (Exception $e) {
+                $this->rollback($tx);
+                throw $e;
+            }
+            $this->log('perDayPrefix bootstrap');
+            return;
+        }
+        $tx = Yii::app()->db->beginTransaction();
+        try {
+            $checkpoint = $this->getCheckpoint(self::DAY_PREFIX, true);
+            $maxCdrId = $this->maxId('pkg_cdr');
+            $maxFailedId = $this->maxId('pkg_cdr_failed');
+            $lastCdrId = (int) $checkpoint['cdr_id'];
+            $lastFailedId = (int) $checkpoint['cdr_falide_id'];
+            $this->collectSourceDays('pkg_cdr', $lastCdrId, $maxCdrId);
+            $this->collectSourceDays('pkg_cdr_failed', $lastFailedId, $maxFailedId);
+            $this->upsertDayPrefix($lastCdrId, $maxCdrId, $lastFailedId, $maxFailedId);
+            $this->finalizeDayPrefix(array_keys($this->affectedDays));
+            $this->saveCheckpoint(self::DAY_PREFIX, $maxCdrId, $maxFailedId);
+            $tx->commit();
+        } catch (Exception $e) {
+            $this->rollback($tx);
+            throw $e;
+        }
+        $this->log('perDayPrefix incremental');
     }
 
     public function perDayAgent()
@@ -308,6 +357,48 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         $this->log('perMonthTrunk');
     }
 
+    public function perMonthPrefix()
+    {
+        if (!$this->affectedPrefixIds) {
+            return;
+        }
+        $idParams = [];
+        $in = $this->inClause(array_keys($this->affectedPrefixIds), 'month_prefix', $idParams);
+        $tx = Yii::app()->db->beginTransaction();
+        try {
+            foreach ($this->affectedMonths() as $month => $range) {
+                $deleteParams = array_merge($idParams, [':month' => $month]);
+                $params = array_merge($idParams, [
+                    ':month' => $month,
+                    ':first_day' => $range[0],
+                    ':next_month' => $range[1],
+                ]);
+                $this->execute(
+                    "DELETE FROM pkg_cdr_summary_month_prefix
+                     WHERE month = :month AND id_prefix IN ({$in})",
+                    $deleteParams
+                );
+                $sql = "INSERT INTO pkg_cdr_summary_month_prefix
+                            (month, id_prefix, sessiontime, aloc_all_calls, nbcall,
+                             nbcall_fail, buycost, sessionbill, lucro, asr)
+                        SELECT :month, id_prefix, SUM(sessiontime),
+                               SUM(sessiontime) / NULLIF(SUM(nbcall), 0), SUM(nbcall),
+                               SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
+                               SUM(sessionbill) - SUM(buycost),
+                               SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
+                        FROM pkg_cdr_summary_day_prefix
+                        WHERE day >= :first_day AND day < :next_month
+                          AND id_prefix IN ({$in}) GROUP BY id_prefix";
+                $this->execute($sql, $params);
+            }
+            $tx->commit();
+        } catch (Exception $e) {
+            $this->rollback($tx);
+            throw $e;
+        }
+        $this->log('perMonthPrefix');
+    }
+
     public function perUser()
     {
         if (!$this->affectedUserIds) {
@@ -363,6 +454,33 @@ class SummaryTablesCdrCommand extends CConsoleCommand
             throw $e;
         }
         $this->log('perTrunk');
+    }
+
+    public function perPrefix()
+    {
+        if (!$this->affectedPrefixIds) {
+            return;
+        }
+        $params = [];
+        $in = $this->inClause(array_keys($this->affectedPrefixIds), 'prefix', $params);
+        $tx = Yii::app()->db->beginTransaction();
+        try {
+            $this->execute("DELETE FROM pkg_cdr_summary_prefix WHERE id_prefix IN ({$in})", $params);
+            $sql = "INSERT INTO pkg_cdr_summary_prefix
+                        (id_prefix, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
+                         buycost, sessionbill, lucro, asr)
+                    SELECT id_prefix, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                           SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
+                           SUM(sessionbill) - SUM(buycost),
+                           SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
+                    FROM pkg_cdr_summary_day_prefix WHERE id_prefix IN ({$in}) GROUP BY id_prefix";
+            $this->execute($sql, $params);
+            $tx->commit();
+        } catch (Exception $e) {
+            $this->rollback($tx);
+            throw $e;
+        }
+        $this->log('perPrefix');
     }
 
     public function perMonthDid()
@@ -480,6 +598,39 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         }
     }
 
+    private function upsertDayPrefix($lastCdr, $maxCdr, $lastFailed, $maxFailed, $first = null, $next = null)
+    {
+        $date = $first === null ? '' : ' AND t.starttime >= :first AND t.starttime < :next';
+        if ($maxCdr > $lastCdr) {
+            $params = [':last' => $lastCdr, ':max' => $maxCdr];
+            if ($first !== null) { $params[':first'] = $first; $params[':next'] = $next; }
+            $sql = "INSERT INTO pkg_cdr_summary_day_prefix
+                        (day,id_prefix,sessiontime,aloc_all_calls,nbcall,buycost,sessionbill)
+                    SELECT DATE(t.starttime),t.id_prefix,COALESCE(SUM(t.real_sessiontime),0),
+                           COALESCE(SUM(t.sessiontime),0)/COUNT(*),COUNT(*),
+                           COALESCE(SUM(t.buycost),0),COALESCE(SUM(t.sessionbill),0)
+                    FROM pkg_cdr t WHERE t.id>:last AND t.id<=:max AND t.id_prefix>0 {$date}
+                    GROUP BY DATE(t.starttime),t.id_prefix
+                    ON DUPLICATE KEY UPDATE
+                        aloc_all_calls=(aloc_all_calls*nbcall+VALUES(aloc_all_calls)*VALUES(nbcall))
+                            /NULLIF(nbcall+VALUES(nbcall),0),
+                        sessiontime=sessiontime+VALUES(sessiontime),nbcall=nbcall+VALUES(nbcall),
+                        buycost=buycost+VALUES(buycost),sessionbill=sessionbill+VALUES(sessionbill)";
+            $this->execute($sql, $params);
+        }
+        if ($maxFailed > $lastFailed) {
+            $params = [':last' => $lastFailed, ':max' => $maxFailed];
+            if ($first !== null) { $params[':first'] = $first; $params[':next'] = $next; }
+            $sql = "INSERT INTO pkg_cdr_summary_day_prefix
+                        (day,id_prefix,sessiontime,aloc_all_calls,nbcall,nbcall_fail,buycost,sessionbill)
+                    SELECT DATE(t.starttime),t.id_prefix,0,0,0,COUNT(*),0,0
+                    FROM pkg_cdr_failed t WHERE t.id>:last AND t.id<=:max AND t.id_prefix>0 {$date}
+                    GROUP BY DATE(t.starttime),t.id_prefix
+                    ON DUPLICATE KEY UPDATE nbcall_fail=nbcall_fail+VALUES(nbcall_fail)";
+            $this->execute($sql, $params);
+        }
+    }
+
     private function upsertDayAgent($last, $max, $first = null, $next = null)
     {
         if ($max <= $last) { return; }
@@ -521,6 +672,15 @@ class SummaryTablesCdrCommand extends CConsoleCommand
     {
         foreach ($days as $day) {
             $this->execute("UPDATE pkg_cdr_summary_day_trunk
+                            SET asr=IF(nbcall+nbcall_fail>0,nbcall/(nbcall+nbcall_fail)*100,0),
+                                lucro=sessionbill-buycost WHERE day=:day", [':day' => $day]);
+        }
+    }
+
+    private function finalizeDayPrefix($days)
+    {
+        foreach ($days as $day) {
+            $this->execute("UPDATE pkg_cdr_summary_day_prefix
                             SET asr=IF(nbcall+nbcall_fail>0,nbcall/(nbcall+nbcall_fail)*100,0),
                                 lucro=sessionbill-buycost WHERE day=:day", [':day' => $day]);
         }
@@ -609,7 +769,11 @@ class SummaryTablesCdrCommand extends CConsoleCommand
 
     private function collectExistingIds($table, $column, $day, $type)
     {
-        $allowed = [self::DAY_USER.'.id_user'=>'user', self::DAY_TRUNK.'.id_trunk'=>'trunk'];
+        $allowed = [
+            self::DAY_USER.'.id_user' => 'user',
+            self::DAY_TRUNK.'.id_trunk' => 'trunk',
+            self::DAY_PREFIX.'.id_prefix' => 'prefix',
+        ];
         if (!isset($allowed[$table.'.'.$column]) || $allowed[$table.'.'.$column] !== $type) {
             throw new InvalidArgumentException('Unsupported summary dimension');
         }
@@ -618,7 +782,8 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         )->queryColumn([':day'=>$day]);
         foreach ($ids as $id) {
             if ($type === 'user') { $this->affectedUserIds[(int)$id] = true; }
-            else { $this->affectedTrunkIds[(int)$id] = true; }
+            elseif ($type === 'trunk') { $this->affectedTrunkIds[(int)$id] = true; }
+            else { $this->affectedPrefixIds[(int)$id] = true; }
         }
     }
 
@@ -633,6 +798,10 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                 'SELECT id_trunk FROM pkg_cdr_summary_day_trunk WHERE day=:day'
             )->queryColumn([':day'=>$day]);
             foreach ($trunks as $id) { $this->affectedTrunkIds[(int)$id] = true; }
+            $prefixes = Yii::app()->db->createCommand(
+                'SELECT id_prefix FROM pkg_cdr_summary_day_prefix WHERE day=:day'
+            )->queryColumn([':day'=>$day]);
+            foreach ($prefixes as $id) { $this->affectedPrefixIds[(int)$id] = true; }
         }
     }
 
@@ -653,7 +822,13 @@ class SummaryTablesCdrCommand extends CConsoleCommand
 
     private function deleteDay($table, $day)
     {
-        $allowed = ['pkg_cdr_summary_day', self::DAY_USER, self::DAY_TRUNK, self::DAY_AGENT];
+        $allowed = [
+            'pkg_cdr_summary_day',
+            self::DAY_USER,
+            self::DAY_TRUNK,
+            self::DAY_PREFIX,
+            self::DAY_AGENT,
+        ];
         if (!in_array($table, $allowed, true)) { throw new InvalidArgumentException('Unsupported daily table'); }
         $this->execute("DELETE FROM {$table} WHERE day=:day", [':day'=>$day]);
     }

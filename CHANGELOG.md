@@ -6,6 +6,12 @@ migration instructions remain authoritative for deployment.
 
 ## Unreleased
 
+### Added
+
+- Added daily, monthly, and all-time CDR summaries grouped by rated prefix,
+  including prefix search, destination, answered and failed calls, buy and sell
+  totals, gross profit, markup percentage, ALOC, and ASR.
+
 ### Documentation
 
 - Reworked the repository introduction, installation, migration, development,

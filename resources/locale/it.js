@@ -14,6 +14,11 @@
  * 2026
  */
 Locale.load({
+    'Summary Day Prefix': 'Riepilogo giornaliero per prefisso',
+    'Summary Month Prefix': 'Riepilogo mensile per prefisso',
+    'Summary per Prefix': 'Riepilogo per prefisso',
+    'Gross profit': 'Utile lordo',
+    'Markup %': 'Ricarico %',
     'Endpoint Details': 'Dettagli dell’endpoint',
     "Invalid request parameters. Check the submitted values.": "Parametri della richiesta non validi. Verificare i valori inviati.",
     "Access denied for module \"{module}\".": "Accesso negato al modulo \"{module}\".",

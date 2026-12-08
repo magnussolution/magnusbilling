@@ -14,6 +14,11 @@
  * 2026
  */
 Locale.load({
+    'Summary Day Prefix': 'Сводка за день по префиксу',
+    'Summary Month Prefix': 'Сводка за месяц по префиксу',
+    'Summary per Prefix': 'Сводка по префиксу',
+    'Gross profit': 'Валовая прибыль',
+    'Markup %': 'Наценка %',
     'Endpoint Details': 'Сведения о конечной точке',
     "Invalid request parameters. Check the submitted values.": "Недопустимые параметры запроса. Проверьте отправленные значения.",
     "Access denied for module \"{module}\".": "Доступ к модулю \"{module}\" запрещён.",
