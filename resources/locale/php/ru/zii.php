@@ -22,6 +22,9 @@
  * Edit /resources/locale/ru.js
  */
 return array(
+    'API Key' => 'Ключ API',
+    'IPN Secret' => 'Секрет IPN',
+    'Fee (%)' => 'Комиссия (%)',
     'Restore' => 'Восстановить',
     'Maximize' => 'Развернуть',
     'Endpoint Details' => 'Сведения о конечной точке',

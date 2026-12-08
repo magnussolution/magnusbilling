@@ -31,8 +31,16 @@ Ext.define('MBilling.view.methodPay.Controller', {
         me.callParent(arguments);
     },
     onSelectMethod: function (combo, records) {
+        this.configurePaymentFields(records.get('payment_method'));
         showFields = records.getData().showFields.split(',');
         this.showFieldsRelated(showFields);
+    },
+    configurePaymentFields: function (method) {
+        var form = this.formPanel.getForm(),
+            nowpayments = method === 'nowpayments';
+        form.findField('client_id').setFieldLabel(t(nowpayments ? 'API Key' : 'Client id'));
+        form.findField('client_secret').setFieldLabel(t(nowpayments ? 'IPN Secret' : 'Client secret'));
+        form.findField('fee').setFieldLabel(t(nowpayments ? 'Fee (%)' : 'Fee'));
     },
     showFieldsRelated: function (showFields) {
         var me = this,
@@ -45,6 +53,7 @@ Ext.define('MBilling.view.methodPay.Controller', {
         var me = this,
             record = me.list.getSelectionModel().getSelection()[0];
         method = record ? record.get('payment_method') : 'Moip';
+        me.configurePaymentFields(method);
         showFields = me.formPanel.down('methodpaycombo').store.findRecord('payment_method', method).getData().showFields;
         showFields = showFields.split(',');
         me.showFieldsRelated(showFields);
@@ -54,6 +63,7 @@ Ext.define('MBilling.view.methodPay.Controller', {
         var me = this,
             record = me.list.getSelectionModel().getSelection()[0];
         method = 'Moip';
+        me.configurePaymentFields(method);
         showFields = me.formPanel.down('methodpaycombo').store.findRecord('payment_method', method).getData().showFields;
         showFields = showFields.split(',');
         me.showFieldsRelated(showFields);

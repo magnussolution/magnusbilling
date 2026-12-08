@@ -22,6 +22,9 @@
  * Edit /resources/locale/fr.js
  */
 return array(
+    'API Key' => 'Clé API',
+    'IPN Secret' => 'Secret IPN',
+    'Fee (%)' => 'Frais (%)',
     'Maximize' => 'Agrandir',
     'Endpoint Details' => 'Détails du point de terminaison',
     'Invalid request parameters. Check the submitted values.' => 'Paramètres de requête non valides. Vérifiez les valeurs envoyées.',

@@ -739,6 +739,31 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.23';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.23') {
+            $this->logMessage('Applying database migration 8.0.0.23 -> 8.0.0.24 for native NOWPayments.');
+            $transaction = Yii::app()->db->beginTransaction();
+            try {
+                $this->executeDB("DELETE FROM `pkg_method_pay` WHERE LOWER(`payment_method`) = 'nowpayments'");
+                $this->executeDB(
+                    "INSERT INTO `pkg_method_pay`
+                        (`id_user`, `payment_method`, `show_name`, `country`, `active`, `active_agent`,
+                         `url`, `username`, `pagseguro_TOKEN`, `fee`, `client_id`, `client_secret`, `min`, `max`, `showFields`)
+                     VALUES (1, 'nowpayments', 'Now Payments', 'Global', 0, 0,
+                             '', '', '', 0, NULL, NULL, 10, 20,
+                             'payment_method,show_name,id_user,country,active,min,max,client_id,client_secret,fee')"
+                );
+                $transaction->commit();
+            } catch (Exception $e) {
+                if ($transaction->active) {
+                    $transaction->rollback();
+                }
+                throw $e;
+            }
+
+            $version = '8.0.0.24';
+            $this->update($version);
+        }
     }
 
 

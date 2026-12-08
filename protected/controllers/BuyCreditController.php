@@ -91,6 +91,14 @@ class BuyCreditController extends Controller
             exit('invalid option');
         }
 
+        if ($modelMethodPay->payment_method === 'nowpayments') {
+            $this->redirect($this->createUrl('nowpayments/index', [
+                'amount' => $_GET['amount'],
+                'id_method' => $modelMethodPay->id,
+            ]));
+            return;
+        }
+
         if ($modelMethodPay->payment_method == 'Custom') {
             $url = preg_replace("/\%amount\%/", $_GET['amount'], $modelMethodPay->url);
             foreach ($modelUser as $key => $user) {

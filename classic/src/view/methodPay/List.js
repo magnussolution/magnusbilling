@@ -22,7 +22,7 @@ Ext.define('MBilling.view.methodPay.List', {
     extend: 'Ext.ux.grid.Panel',
     alias: 'widget.methodpaylist',
     store: 'MethodPay',
-    initComponent: function() {
+    initComponent: function () {
         var me = this;
         me.buttonUpdateLot = false;
         me.columns = [{

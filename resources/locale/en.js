@@ -14,6 +14,9 @@
  * 2026
  */
 Locale.load({
+    "API Key": "API Key",
+    "IPN Secret": "IPN Secret",
+    "Fee (%)": "Fee (%)",
     'Summary Day Prefix': 'Summary Day Prefix',
     'Summary Month Prefix': 'Summary Month Prefix',
     'Summary per Prefix': 'Summary per Prefix',

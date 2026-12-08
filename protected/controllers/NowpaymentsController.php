@@ -1,26 +1,15 @@
 <?php
 
 /**
- * NOWPayments hosted checkout (Custom payment method).
- *
- * pkg_method_pay.username = API_KEY|IPN_SECRET;
- * url = https://HOST/mbilling/index.php/nowpayments?id_method=ID
- * BuyCreditController appends amount and id_method to the configured URL.
- * Use a query string in that URL, e.g. /nowpayments/index?checkout=1.
- * The amount form is only a fallback for direct access without an amount.
- *
- * IMPORTANT: external POST callbacks need an existing CSRF exception for
- * "nowpayments" in protected/config/noCsrfValidation.php (the existing
- * HttpRequest configuration hook). This controller cannot bypass CSRF:
- * Yii validates it before loading controllers. Without that configuration,
- * callbacks are blocked and automatic credit cannot work.
- * Callback: https://HOST/mbilling/index.php/nowpayments/ipn?id_method=ID
- * Configure the same callback in the NOWPayments dashboard.
- *
- * Uses base_currency, credits the requested amount without deducting fees,
- * and only accepts finished payments. Keep credentials for pending invoices.
- * Requires InnoDB, PHP cURL and a public HTTPS installation. Do not edit the
- * NOWPayments refill descriptions: they are used to prevent duplicate credit.
+ * Native NOWPayments checkout: pkg_method_pay.payment_method = nowpayments.
+ * client_id = API Key; client_secret = IPN Secret used to authenticate callbacks.
+ * No URL or username configuration is needed.
+ * Callback: https://HOST/mbilling/index.php/nowpayments/ipn
+ * Without a method ID, the unique nowpayments method is selected. Ambiguous
+ * matches are rejected. Disabled methods can still finish pending invoices.
+ * Requires InnoDB, cURL, public HTTPS and the nowpayments CSRF exception.
+ * Uses base_currency and deducts provider costs plus pkg_method_pay.fee (%).
+ * Keep refill descriptions unchanged because they prevent duplicate credits.
  */
 class NowpaymentsController extends Controller
 {
@@ -28,6 +17,7 @@ class NowpaymentsController extends Controller
 
     protected $apiKey;
     protected $ipnSecret;
+    protected $diagnosticId;
 
     public function actionIndex()
     {
@@ -73,8 +63,9 @@ class NowpaymentsController extends Controller
         $invoice = $this->api($method, 'invoice', [
             'price_amount' => (float) $amount,
             'price_currency' => $currency,
+            'is_fee_paid_by_user' => false,
             'order_id' => $order,
-            'ipn_callback_url' => $this->createAbsoluteUrl('nowpayments/ipn', ['id_method' => $method->id]),
+            'ipn_callback_url' => $this->createAbsoluteUrl('nowpayments/ipn'),
         ]);
         $url = isset($invoice['invoice_url']) ? $invoice['invoice_url'] : '';
         $parts = parse_url($url);
@@ -87,27 +78,60 @@ class NowpaymentsController extends Controller
 
     public function actionIpn()
     {
+        $this->diagnostic('ipn_received', [
+            'request_method' => Yii::app()->request->requestType,
+            'method_id' => isset($_GET['id_method']) && is_scalar($_GET['id_method']) ? (int) $_GET['id_method'] : null,
+            'content_type' => isset($_SERVER['CONTENT_TYPE']) ? substr($_SERVER['CONTENT_TYPE'], 0, 100) : '',
+        ]);
         if (Yii::app()->request->requestType !== 'POST') {
             $this->invalid(405);
         }
-        $method = $this->paymentMethod(isset($_GET['id_method']) ? $_GET['id_method'] : 0, false);
-        $body = json_decode($this->readPayload(), true);
+        $method = $this->paymentMethod(0, false);
+        $rawBody = $this->readPayload();
+        $body = json_decode($rawBody, true);
+        $jsonError = json_last_error_msg();
         $signature = isset($_SERVER['HTTP_X_NOWPAYMENTS_SIG']) ? $_SERVER['HTTP_X_NOWPAYMENTS_SIG'] : '';
+        $this->diagnostic('ipn_decoded', [
+            'body_bytes' => strlen((string) $rawBody),
+            'body_sha256' => hash('sha256', (string) $rawBody),
+            'json_error' => $jsonError,
+            'wire_numbers' => $this->wireNumbers((string) $rawBody),
+            'empty_object_count' => substr_count((string) $rawBody, '{}'),
+            'signature_present' => $signature !== '',
+            'signature_length' => strlen($signature),
+            'payment' => is_array($body) ? $this->paymentDetails($body) : [],
+        ]);
         if (!is_array($body) || !preg_match('/^[a-f0-9]{128}$/iD', $signature)) {
             $this->invalid();
         }
         $this->sortPayload($body);
-        $expected = hash_hmac('sha512', json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $this->ipnSecret);
+        $canonical = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $expected = hash_hmac('sha512', $canonical, $this->ipnSecret);
         if (!hash_equals($expected, strtolower($signature))) {
+            $this->diagnostic('signature_mismatch', [
+                'canonical_sha256' => hash('sha256', $canonical),
+                'canonical_bytes' => strlen($canonical),
+                'received_signature_sha256' => hash('sha256', strtolower($signature)),
+                'calculated_signature_sha256' => hash('sha256', $expected),
+                'raw_body_signature_matches' => hash_equals(hash_hmac('sha512', $rawBody, $this->ipnSecret), strtolower($signature)),
+                'ascii_json_signature_matches' => hash_equals(hash_hmac('sha512', json_encode($body, JSON_UNESCAPED_SLASHES), $this->ipnSecret), strtolower($signature)),
+                'serialize_precision' => ini_get('serialize_precision'),
+                'precision' => ini_get('precision'),
+                'php_version' => PHP_VERSION,
+                'json_encode_error' => json_last_error_msg(),
+            ]);
             $this->invalid(403);
         }
+        $this->diagnostic('signature_verified');
         if (!isset($body['payment_status']) || $body['payment_status'] !== 'finished') {
+            $this->diagnostic('payment_not_finished', $this->paymentDetails($body));
             $this->ack();
         }
         if (!isset($body['payment_id']) || !preg_match('/^\d+$/D', (string) $body['payment_id'])) {
             $this->invalid();
         }
         $payment = $this->api($method, 'payment/' . $body['payment_id']);
+        $this->diagnostic('api_payment_received', $this->paymentDetails($payment));
         $order = isset($payment['order_id']) ? $payment['order_id'] : '';
         if (!is_string($order) || !preg_match('/^mb8-(\d+)-(\d+)-(\d+\.\d{2,4})-([a-z]{3})-([a-f0-9]{24})-([a-f0-9]{64})$/D', $order, $match)) {
             $this->invalid();
@@ -135,9 +159,11 @@ class NowpaymentsController extends Controller
             }
             $description = 'NOWPayments: ' . $order;
             if (!Refill::model()->exists('id_user = :user AND description LIKE :description', [':user' => $user->id, ':description' => $description . '%'])) {
+                $breakdown = $this->creditBreakdown($payment, $method, (float) $match[3]);
+                $this->diagnostic('credit_calculated', $breakdown);
                 $refill = new Refill;
                 $refill->id_user = $user->id;
-                $refill->credit = (float) $match[3];
+                $refill->credit = $breakdown['credit'];
                 $refill->payment = 1;
                 $refill->description = $description;
                 $user->credit += $refill->credit;
@@ -147,6 +173,13 @@ class NowpaymentsController extends Controller
                 $credited = true;
             }
             $transaction->commit();
+            $this->diagnostic(isset($credited) ? 'credit_committed' : 'duplicate_skipped', [
+                'user_id' => (int) $user->id,
+                'gross_amount' => (float) $match[3],
+                'credit' => isset($credited) ? $refill->credit : null,
+                'refill_id' => isset($credited) ? $refill->id : null,
+                'order_sha256' => hash('sha256', $order),
+            ]);
         } catch (Exception $e) {
             if ($transaction->active) {
                 $transaction->rollback();
@@ -170,6 +203,64 @@ class NowpaymentsController extends Controller
         $this->ack();
     }
 
+    protected function creditBreakdown($payment, $method, $gross)
+    {
+        $percent = $method->fee;
+        if (!is_numeric($percent) || !is_finite((float) $percent) || $percent < 0 || $percent > 100) {
+            $this->diagnostic('fee_invalid', ['method_id' => (int) $method->id]);
+            $this->invalid(502);
+        }
+        $priceCurrency = strtolower($payment['price_currency']);
+        $payCurrency = isset($payment['pay_currency']) ? strtolower($payment['pay_currency']) : '';
+        $payAmount = isset($payment['pay_amount']) ? $payment['pay_amount'] : null;
+        if ($payCurrency === '' || !is_numeric($payAmount) || !is_finite((float) $payAmount) || $payAmount <= 0) {
+            $this->diagnostic('fee_exchange_quote_missing', $this->paymentDetails($payment));
+            $this->invalid(502);
+        }
+        // Use this payment's quote, never assume that one USDT equals one USD.
+        $rate = $gross / (float) $payAmount;
+        $providerFee = null;
+        $feeSource = null;
+        if (isset($payment['fee']) && is_array($payment['fee'])) {
+            $fee = $payment['fee'];
+            $feeCurrency = isset($fee['currency']) ? strtolower($fee['currency']) : '';
+            $total = 0.0;
+            $complete = true;
+            foreach (['depositFee', 'withdrawalFee', 'serviceFee'] as $key) {
+                if (!isset($fee[$key]) || !is_numeric($fee[$key]) || !is_finite((float) $fee[$key]) || $fee[$key] < 0) {
+                    $complete = false;
+                    break;
+                }
+                $total += (float) $fee[$key];
+            }
+            if ($complete && ($feeCurrency === $priceCurrency || $feeCurrency === $payCurrency)) {
+                $providerFee = $total * ($feeCurrency === $priceCurrency ? 1 : $rate);
+                $feeSource = 'provider_fee_fields';
+            }
+        }
+        if ($providerFee === null && isset($payment['actually_paid'], $payment['outcome_amount'], $payment['outcome_currency']) &&
+            strtolower($payment['outcome_currency']) === $payCurrency &&
+            is_numeric($payment['actually_paid']) && is_finite((float) $payment['actually_paid']) && $payment['actually_paid'] > 0 &&
+            is_numeric($payment['outcome_amount']) && is_finite((float) $payment['outcome_amount']) && $payment['outcome_amount'] >= 0 &&
+            $payment['outcome_amount'] <= $payment['actually_paid']) {
+            $providerFee = ((float) $payment['actually_paid'] - (float) $payment['outcome_amount']) * $rate;
+            $feeSource = 'same_currency_payin_minus_payout';
+        }
+        if ($providerFee === null) {
+            $this->diagnostic('provider_fee_unavailable', $this->paymentDetails($payment));
+            $this->invalid(502);
+        }
+        $additionalFee = $gross * (float) $percent / 100;
+        $credit = round($gross - $providerFee - $additionalFee, 4);
+        if (!is_finite($credit) || $credit <= 0 || $credit > $gross) {
+            $this->diagnostic('net_credit_invalid', ['gross' => $gross, 'provider_fee' => $providerFee, 'additional_fee' => $additionalFee]);
+            $this->invalid(502);
+        }
+        return ['gross_amount' => $gross, 'currency' => $priceCurrency, 'provider_fee' => $providerFee,
+            'provider_fee_source' => $feeSource, 'additional_fee_percent' => (float) $percent,
+            'additional_fee' => $additionalFee, 'credit' => $credit];
+    }
+
     protected function paymentCurrency()
     {
         $currency = strtolower(trim($this->config['global']['base_currency']));
@@ -185,22 +276,45 @@ class NowpaymentsController extends Controller
 
     protected function paymentMethod($id, $requireActive = true)
     {
-        $method = is_scalar($id) ? Methodpay::model()->findByPk((int) $id) : null;
-        if (!$method || $method->payment_method !== 'Custom' ||
+        $method = null;
+        if (is_scalar($id) && ((string) $id === '0' || (string) $id === '')) {
+            $methods = Methodpay::model()->findAll([
+                'condition' => 'payment_method = :method' . ($requireActive ? ' AND active = 1' : ''),
+                'params' => [':method' => 'nowpayments'],
+                'limit' => 2,
+            ]);
+            $this->diagnostic('payment_method_type_lookup', [
+                'matches' => count($methods),
+                'require_active' => $requireActive,
+            ]);
+            if (count($methods) !== 1) {
+                $this->invalid();
+            }
+            $method = $methods[0];
+        } elseif (is_scalar($id)) {
+            $method = Methodpay::model()->findByPk((int) $id);
+        }
+        if (!$method || $method->payment_method !== 'nowpayments' ||
             ($requireActive && !$method->active)) {
             $this->invalid();
         }
-        $credentials = explode('|', (string) $method->username);
-        if (count($credentials) !== 2 || trim($credentials[0]) === '' || trim($credentials[1]) === '') {
+        $this->diagnostic('payment_method_found', ['method_id' => (int) $method->id, 'active' => (bool) $method->active]);
+        if (trim((string) $method->client_id) === '' || trim((string) $method->client_secret) === '') {
             $this->invalid();
         }
-        $this->apiKey = trim($credentials[0]);
-        $this->ipnSecret = trim($credentials[1]);
+        $this->apiKey = trim($method->client_id);
+        $this->ipnSecret = trim($method->client_secret);
+        $this->diagnostic('credentials_loaded', [
+            'api_key_length' => strlen($this->apiKey),
+            'ipn_secret_length' => strlen($this->ipnSecret),
+            'ipn_secret_trimmed' => $method->client_secret !== $this->ipnSecret,
+        ]);
         return $method;
     }
 
     protected function api($method, $endpoint, $data = null)
     {
+        $this->diagnostic('api_request', ['endpoint' => $endpoint, 'method' => $data === null ? 'GET' : 'POST']);
         $curl = curl_init('https://api.nowpayments.io/v1/' . $endpoint);
         curl_setopt_array($curl, [
             CURLOPT_RETURNTRANSFER => true,
@@ -216,8 +330,20 @@ class NowpaymentsController extends Controller
         }
         $raw = curl_exec($curl);
         $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        $curlErrno = curl_errno($curl);
+        $curlError = curl_error($curl);
         curl_close($curl);
         $result = is_string($raw) ? json_decode($raw, true) : null;
+        $this->diagnostic('api_response', [
+            'endpoint' => $endpoint,
+            'http_status' => $status,
+            'curl_errno' => $curlErrno,
+            'curl_error' => $curlError,
+            'response_bytes' => strlen((string) $raw),
+            'json_error' => json_last_error_msg(),
+            'provider_code' => is_array($result) && isset($result['code']) ? $result['code'] : null,
+            'provider_message' => is_array($result) && isset($result['message']) ? $result['message'] : null,
+        ]);
         if ($status < 200 || $status >= 300 || !is_array($result)) {
             Yii::log('NOWPayments API request failed (HTTP ' . $status . ')', 'error');
             $this->invalid(502);
@@ -240,13 +366,72 @@ class NowpaymentsController extends Controller
         }
     }
 
+    /** Log only selected payment fields; never store full payloads or replayable signatures. */
+    protected function paymentDetails($payment)
+    {
+        $details = [];
+        foreach (['payment_id', 'invoice_id', 'payment_status', 'price_amount', 'price_currency',
+            'pay_amount', 'pay_currency', 'actually_paid', 'actually_paid_at_fiat',
+            'outcome_amount', 'outcome_currency'] as $key) {
+            if (isset($payment[$key]) && is_scalar($payment[$key])) {
+                $details[$key] = $payment[$key];
+            }
+        }
+        if (isset($payment['fee']) && is_array($payment['fee'])) {
+            foreach (['currency', 'depositFee', 'withdrawalFee', 'serviceFee'] as $key) {
+                if (isset($payment['fee'][$key]) && is_scalar($payment['fee'][$key])) {
+                    $details['fee'][$key] = $payment['fee'][$key];
+                }
+            }
+        }
+        if (isset($payment['order_id']) && is_string($payment['order_id'])) {
+            $details['order_sha256'] = hash('sha256', $payment['order_id']);
+        }
+        return $details;
+    }
+
+    protected function wireNumbers($rawBody)
+    {
+        $numbers = [];
+        foreach (['payment_id', 'invoice_id', 'price_amount', 'pay_amount', 'actually_paid',
+            'actually_paid_at_fiat', 'outcome_amount'] as $key) {
+            if (preg_match('/"' . $key . '"\\s*:\\s*(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?=\\s*[,}])/', $rawBody, $match)) {
+                $numbers[$key] = $match[1];
+            }
+        }
+        return $numbers;
+    }
+
+    protected function diagnostic($event, $details = [])
+    {
+        if ($this->diagnosticId === null) {
+            $this->diagnosticId = bin2hex(random_bytes(8));
+        }
+        $json = json_encode(['request_id' => $this->diagnosticId, 'event' => $event,
+            'details' => $details], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        // Provider error messages are external data and may echo request credentials.
+        foreach ([$this->apiKey, $this->ipnSecret] as $secret) {
+            if (is_string($secret) && $secret !== '') {
+                $json = str_replace([$secret, substr(json_encode($secret), 1, -1)], '[redacted]', $json);
+            }
+        }
+        Yii::log('NOWPayments ' . substr($json, 0, 6000), 'error', 'application.nowpayments');
+    }
+
     protected function invalid($status = 400)
     {
+        $caller = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
+        $this->diagnostic('request_rejected', [
+            'http_status' => $status,
+            'source_line' => isset($caller[0]['line']) ? $caller[0]['line'] : null,
+            'source_method' => isset($caller[1]['function']) ? $caller[1]['function'] : null,
+        ]);
         throw new CHttpException($status, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
     }
 
     protected function ack()
     {
+        $this->diagnostic('ipn_acknowledged');
         header('Content-Type: application/json');
         echo '{"status":"ok"}';
         Yii::app()->end();

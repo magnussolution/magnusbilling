@@ -14,6 +14,9 @@
  * 2023
  */
 Locale.load({
+    "API Key": "Klucz API",
+    "IPN Secret": "Sekret IPN",
+    "Fee (%)": "Opłata (%)",
     'Summary Day Prefix': 'Podsumowanie dzienne według prefiksu',
     'Summary Month Prefix': 'Podsumowanie miesięczne według prefiksu',
     'Summary per Prefix': 'Podsumowanie według prefiksu',

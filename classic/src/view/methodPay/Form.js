@@ -21,7 +21,7 @@
 Ext.define('MBilling.view.methodPay.Form', {
     extend: 'Ext.ux.form.Panel',
     alias: 'widget.methodpayform',
-    initComponent: function() {
+    initComponent: function () {
         var me = this;
         me.items = [{
             xtype: 'methodpaycombo',
@@ -65,10 +65,14 @@ Ext.define('MBilling.view.methodPay.Form', {
             fieldLabel: t('URL'),
             allowBlank: true
         }, {
-            xtype: 'noyescombo',
+            xtype: 'numberfield',
             name: 'fee',
-            fieldLabel: t('Discount fee'),
-            allowBlank: true
+            minValue: 0,
+            maxValue: 100,
+            decimalPrecision: 2,
+            value: 0,
+            fieldLabel: t('Fee'),
+            allowBlank: false
         }, {
             name: 'pagseguro_TOKEN',
             fieldLabel: t('TOKEN'),

@@ -22,6 +22,9 @@
  * Edit /resources/locale/pt_BR.js
  */
 return array(
+    'API Key' => 'Chave da API',
+    'IPN Secret' => 'Segredo IPN',
+    'Fee (%)' => 'Taxa (%)',
     'Endpoint Details' => 'Detalhes do endpoint',
     'Invalid request parameters. Check the submitted values.' => 'Parâmetros da solicitação inválidos. Verifique os valores enviados.',
     'Access denied for module "{module}".' => 'Acesso negado ao módulo "{module}".',

@@ -1,6 +1,9 @@
 <?php
 
 return array(
+    'API Key' => 'API-Schlüssel',
+    'IPN Secret' => 'IPN-Geheimnis',
+    'Fee (%)' => 'Gebühr (%)',
     'Restore' => 'Wiederherstellen',
     'Maximize' => 'Maximieren',
     'ALOC all calls' => 'ACD',
