@@ -804,6 +804,41 @@ LOCK TABLES `pkg_cdr_summary_day_agent` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `pkg_cdr_summary_day_prefix`
+--
+
+DROP TABLE IF EXISTS `pkg_cdr_summary_day_prefix`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `pkg_cdr_summary_day_prefix` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `day` varchar(10) NOT NULL,
+  `id_prefix` int NOT NULL,
+  `sessiontime` bigint NOT NULL,
+  `aloc_all_calls` int NOT NULL,
+  `nbcall` int NOT NULL,
+  `nbcall_fail` int NOT NULL DEFAULT '0',
+  `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_day_prefix` (`day`,`id_prefix`),
+  KEY `day` (`day`),
+  KEY `id_prefix` (`id_prefix`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `pkg_cdr_summary_day_prefix`
+--
+
+LOCK TABLES `pkg_cdr_summary_day_prefix` WRITE;
+/*!40000 ALTER TABLE `pkg_cdr_summary_day_prefix` DISABLE KEYS */;
+/*!40000 ALTER TABLE `pkg_cdr_summary_day_prefix` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `pkg_cdr_summary_day_trunk`
 --
 
@@ -999,6 +1034,41 @@ LOCK TABLES `pkg_cdr_summary_month_did_stage` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `pkg_cdr_summary_month_prefix`
+--
+
+DROP TABLE IF EXISTS `pkg_cdr_summary_month_prefix`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `pkg_cdr_summary_month_prefix` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `month` varchar(20) NOT NULL,
+  `id_prefix` int NOT NULL,
+  `sessiontime` bigint NOT NULL,
+  `aloc_all_calls` int NOT NULL,
+  `nbcall` int NOT NULL,
+  `nbcall_fail` int NOT NULL DEFAULT '0',
+  `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_month_prefix` (`month`,`id_prefix`),
+  KEY `month` (`month`),
+  KEY `id_prefix` (`id_prefix`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `pkg_cdr_summary_month_prefix`
+--
+
+LOCK TABLES `pkg_cdr_summary_month_prefix` WRITE;
+/*!40000 ALTER TABLE `pkg_cdr_summary_month_prefix` DISABLE KEYS */;
+/*!40000 ALTER TABLE `pkg_cdr_summary_month_prefix` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `pkg_cdr_summary_month_trunk`
 --
 
@@ -1068,6 +1138,39 @@ CREATE TABLE `pkg_cdr_summary_month_user` (
 LOCK TABLES `pkg_cdr_summary_month_user` WRITE;
 /*!40000 ALTER TABLE `pkg_cdr_summary_month_user` DISABLE KEYS */;
 /*!40000 ALTER TABLE `pkg_cdr_summary_month_user` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `pkg_cdr_summary_prefix`
+--
+
+DROP TABLE IF EXISTS `pkg_cdr_summary_prefix`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `pkg_cdr_summary_prefix` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `id_prefix` int NOT NULL,
+  `sessiontime` bigint NOT NULL,
+  `aloc_all_calls` int NOT NULL,
+  `nbcall` int NOT NULL,
+  `nbcall_fail` int NOT NULL DEFAULT '0',
+  `buycost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `sessionbill` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `lucro` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `asr` decimal(8,4) NOT NULL DEFAULT '0.0000',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_summary_prefix` (`id_prefix`),
+  KEY `id_prefix` (`id_prefix`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `pkg_cdr_summary_prefix`
+--
+
+LOCK TABLES `pkg_cdr_summary_prefix` WRITE;
+/*!40000 ALTER TABLE `pkg_cdr_summary_prefix` DISABLE KEYS */;
+/*!40000 ALTER TABLE `pkg_cdr_summary_prefix` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
