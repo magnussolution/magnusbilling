@@ -94,8 +94,10 @@ class BuyCreditController extends Controller
         if ($modelMethodPay->payment_method == 'Custom') {
             $url = preg_replace("/\%amount\%/", $_GET['amount'], $modelMethodPay->url);
             foreach ($modelUser as $key => $user) {
-                $modelMethodPay->url = preg_replace("/\%$key\%/", $modelUser->$key, $modelMethodPay->url);
+                $modelMethodPay->url = preg_replace("/\%$key\%/", $modelUser->$key, $url);
             }
+            $modelMethodPay->url = $modelMethodPay->url . '?amount=' . $_GET['amount'] . '&id_method=' . $modelMethodPay->id;
+
             header('Location: ' . $modelMethodPay->url);
         } else {
             $this->render(strtolower($modelMethodPay->payment_method), [

@@ -80,6 +80,12 @@ class Diddestination extends Model
 
     public function beforeSave()
     {
+        // This optional FK only applies to AI-agent destinations. Other types
+        // may submit an empty combo value, which MariaDB can coerce to 0.
+        if ((int) $this->voip_call !== 12) {
+            $this->id_ia_agent = null;
+        }
+
         if ($this->getIsNewRecord()) {
             $this->creationdate = date('Y-m-d H:i:s');
         }
