@@ -413,10 +413,14 @@ class AsteriskAccess
                     $line .= "send_pai = yes\n";
                 }
                 if (strlen($data['user']) && strlen($data['secret'])) {
-                    // Honor insecure=invite for identified static providers while
-                    // retaining inbound authentication for dynamic gateways.
+                    // Trust only the provider IP for static trunks with insecure=invite.
+                    // Dynamic gateways and other endpoints still require inbound auth.
                     $insecureOptions = preg_split('/[\s,;]+/', strtolower(trim((string) ($data['insecure'] ?? ''))), -1, PREG_SPLIT_NO_EMPTY);
-                    if ($isDynamicHost || ! in_array('invite', $insecureOptions, true)) {
+                    $trustProviderIp = $head_field === 'trunkcode' && ! $isDynamicHost
+                        && in_array('invite', $insecureOptions, true);
+                    if ($trustProviderIp) {
+                        $line .= "identify_by = ip\n";
+                    } else {
                         $line .= "auth = auth_reg_" . $data[$head_field] . '_' . $data['user'] . '_' . $data['host'] . "\n";
                     }
                     $line .= "outbound_auth = auth_reg_" . $data[$head_field] . '_' . $data['user'] . '_' . $data['host'] . "\n";
