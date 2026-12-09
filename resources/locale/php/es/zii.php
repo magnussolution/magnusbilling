@@ -22,6 +22,7 @@
  * Edit /resources/locale/es.js
  */
 return array(
+    'Webhook signing secret' => 'Secreto de firma del webhook',
     'API Key' => 'Clave de API',
     'IPN Secret' => 'Secreto IPN',
     'Fee (%)' => 'Comisión (%)',

@@ -64,7 +64,7 @@ class Methodpay extends Model
             ['active, id_user, SLIdProduto,min,max', 'numerical', 'integerOnly' => true],
             ['fee', 'numerical', 'min' => 0, 'max' => 100],
             ['fee', 'match', 'pattern' => '/^\d{1,3}(?:\.\d{1,2})?$/D'],
-            ['obs, client_id, client_secret', 'length', 'max' => 500],
+            ['obs, client_id, client_secret, stripe_webhook_secret', 'length', 'max' => 500],
             ['P2P_tax_amount', 'length', 'max' => 10],
             ['P2P_CustomerSiteID, P2P_KeyID, P2P_Passphrase, P2P_RecipientKeyID', 'length', 'max' => 100],
             ['pagseguro_TOKEN,url, show_name, SLvalidationtoken', 'length', 'max' => 100],

@@ -764,6 +764,21 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.24';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.24') {
+            $this->logMessage('Applying database migration 8.0.0.24 -> 8.0.0.25 for Stripe account webhooks.');
+            if (! $this->columnExists('pkg_method_pay', 'stripe_webhook_secret')) {
+                $this->executeDB("ALTER TABLE `pkg_method_pay` ADD `stripe_webhook_secret` VARCHAR(500) NULL AFTER `client_secret`");
+            }
+            $this->executeDB(
+                "UPDATE `pkg_method_pay`
+                 SET `showFields` = CONCAT_WS(',', NULLIF(`showFields`, ''), 'stripe_webhook_secret')
+                 WHERE LOWER(`payment_method`) = 'stripe'
+                   AND FIND_IN_SET('stripe_webhook_secret', COALESCE(`showFields`, '')) = 0"
+            );
+            $version = '8.0.0.25';
+            $this->update($version);
+        }
     }
 
 

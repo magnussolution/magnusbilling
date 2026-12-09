@@ -14,6 +14,7 @@
  * 2026
  */
 Locale.load({
+    "Webhook signing secret": "Secret de signature du webhook",
     "API Key": "Clé API",
     "IPN Secret": "Secret IPN",
     "Fee (%)": "Frais (%)",

@@ -105,6 +105,11 @@ Ext.define('MBilling.view.methodPay.Form', {
             name: 'client_secret',
             fieldLabel: t('Client secret'),
             allowBlank: true
+        }, {
+            name: 'stripe_webhook_secret',
+            fieldLabel: t('Webhook signing secret'),
+            inputType: 'password',
+            allowBlank: true
         }];
         me.callParent(arguments);
     }

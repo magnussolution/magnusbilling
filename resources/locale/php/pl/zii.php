@@ -1,5 +1,6 @@
 <?php
 return array(
+    'Webhook signing secret' => 'Sekret podpisu webhooka',
     'API Key' => 'Klucz API',
     'IPN Secret' => 'Sekret IPN',
     'Fee (%)' => 'Opłata (%)',

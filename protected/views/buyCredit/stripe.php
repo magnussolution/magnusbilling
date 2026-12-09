@@ -75,33 +75,28 @@
   <?php endif; ?>
   <?php exit; ?>
 <?php endif; ?>
-<script src="https://js.stripe.com/v3/"></script>
-
-
+<?php
+    $stripePost = [
+        'amount' => (string) $_GET['amount'],
+        'id_method' => (int) $modelMethodPay->id,
+        Yii::app()->request->csrfTokenName => Yii::app()->request->csrfToken,
+    ];
+?>
 <script>
   window.onload = function() {
-    fetch('../createCheckoutSessionStripe', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: 'amount=<?php echo  number_format($_GET['amount'], 2) ?>'
-      })
-      .then(function(response) {
-        return response.json();
-      })
-      .then(function(session) {
-        return Stripe('<?php echo $modelMethodPay->client_id ?>').redirectToCheckout({
-          sessionId: session.id
-        });
-      })
-      .then(function(result) {
-        if (result.error) {
-          alert(result.error.message);
-        }
-      })
-      .catch(error => {
-        console.error('Stripe Checkout error:', error);
-      });
+    fetch(<?php echo json_encode(Yii::app()->createUrl('buyCredit/createCheckoutSessionStripe')); ?>, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams(<?php echo json_encode($stripePost, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>).toString()
+    }).then(function(response) {
+      if (!response.ok) { throw new Error('Stripe Checkout request failed'); }
+      return response.json();
+    }).then(function(session) {
+      if (!session.url) { throw new Error('Stripe Checkout URL missing'); }
+      window.location.assign(session.url);
+    }).catch(function(error) {
+      console.error('Stripe Checkout error:', error);
+      alert(<?php echo json_encode(Yii::t('zii', 'Invalid request parameters. Check the submitted values.')); ?>);
+    });
   };
 </script>

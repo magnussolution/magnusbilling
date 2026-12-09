@@ -286,125 +286,51 @@ class BuyCreditController extends Controller
     }
 
 
+    protected function stripePayments() { return new StripePayment; }
+
     public function actionCreateCheckoutSessionStripe()
     {
-
-        $modelMethodPay = Methodpay::model()->find('payment_method = "Stripe"');
-
-        require_once('/var/www/html/mbilling/lib/stripe/vendor/autoload.php');
-
-        \Stripe\Stripe::setApiKey($modelMethodPay->client_secret);
-
-        $successUrl = Yii::app()->createAbsoluteUrl('buyCredit/stripSuccess');
-        $cancelUrl  = Yii::app()->createAbsoluteUrl('buyCredit/stripError');
-
-        $amount = (float) $_POST['amount'];
-        $userId = Yii::app()->user->id;
-
-        $username = (string) Yii::app()->session['username'];
-        $email    = User::model()->findByPk(Yii::app()->session['id_user'])->email ?? null;
-
-        if (Yii::app()->session['currency'] == 'U$S' || Yii::app()->session['currency'] == 'U$' || Yii::app()->session['currency'] == '$') {
-            $currency = 'USD';
-        } else if (Yii::app()->session['currency'] == 'R$') {
-            $currency = 'BRL';
-        } elseif (Yii::app()->session['currency'] == '€') {
-            $currency = 'EUR';
-        } elseif (Yii::app()->session['currency'] == 'AUD$') {
-            $currency = 'AUD';
-        } else {
-            $currency = Yii::app()->session['currency'];
+        if (!Yii::app()->request->isPostRequest) {
+            throw new CHttpException(405, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
         }
-
-        $stripeCustomerId = null;
-        if ($email) {
-            $list = \Stripe\Customer::all(['email' => $email, 'limit' => 1]);
-            if (!empty($list->data)) {
-                $stripeCustomerId = $list->data[0]->id;
+        $payments = $this->stripePayments();
+        $user = User::model()->findByPk((int) Yii::app()->session['id_user']);
+        if (!$user) {
+            throw new CHttpException(403, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+        }
+        $method = $payments->method($_POST['id_method'] ?? 0, null, $user->id_user, true);
+        try {
+            $session = $payments->checkout($method, $user, $_POST['amount'] ?? '', $this->config['global']['base_currency']);
+            if (!isset($session->url) || !is_string($session->url) || parse_url($session->url, PHP_URL_SCHEME) !== 'https') {
+                throw new Exception('Invalid Stripe Checkout URL');
             }
+        } catch (CHttpException $e) { throw $e; }
+        catch (Exception $e) {
+            $payments->log('checkout_failed', ['method_id'=>$method->id]);
+            throw new CHttpException(502, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
         }
-        $params = [
-            'mode' => 'payment',
-            'line_items' => [[
-                'price_data' => [
-                    'currency'     => $currency,
-                    'product_data' => ['name' => "user,{$username}"],
-                    'unit_amount'  => (int) round($amount * 100),
-                ],
-                'quantity' => 1,
-            ]],
-            'client_reference_id' => "user,{$userId}",
-            'success_url' => $successUrl . '?session_id={CHECKOUT_SESSION_ID}',
-            'cancel_url'  => $cancelUrl,
-            'metadata' => [
-                'user_id'  => (string)$userId,
-                'username' => $username,
-            ],
-        ];
-
-        $stripeCustomerId ? $params['customer'] = $stripeCustomerId : $params['customer_email'] = $email;
-        $session = \Stripe\Checkout\Session::create($params);
-
-        echo json_encode(['id' => $session->id]);
+        header('Content-Type: application/json');
+        echo json_encode(['id'=>$session->id, 'url'=>$session->url]);
     }
 
     public function actionStripSuccess()
     {
-
-        $modelMethodPay = Methodpay::model()->find('payment_method = "Stripe"');
-
-        require_once('/var/www/html/mbilling/lib/stripe/vendor/autoload.php');
-        \Stripe\Stripe::setApiKey($modelMethodPay->client_secret);
-
-        Yii::log(print_r($_REQUEST, true), 'error');
-
-        $sessionId = $_GET['session_id'] ?? null;
-
-        if (!$sessionId) {
-            Yii::log("Stripe: session_id not found", 'error');
-            throw new CHttpException(400, 'Sessão inválida');
-        }
-
+        $payments = $this->stripePayments();
+        $result = 'error';
         try {
-
-            $session = \Stripe\Checkout\Session::retrieve($sessionId);
-
-            if (($session->payment_status ?? null) !== 'paid') {
-                Yii::log("Stripe: session not paid. session_id=$sessionId status={$session->status} payment_status={$session->payment_status}", 'error');
-                throw new CHttpException(402, 'Payment not completed');
-            }
-
-
-            $userId = $session->metadata->user_id ?? null;
-            $amount = $session->amount_total / 100.0;
-
-            Yii::log("payment aproved via Stripe to user para user_id: $userId - amount: $amount", 'info');
-            $modelUser = User::model()->findByPk((int) $userId);
-
-            if (isset($modelUser->id) && Refill::model()->countRefill($sessionId, $modelUser->id) == 0) {
-                $description      = 'Stripe, transaccion ' . $sessionId;
-                Yii::log($modelUser->id . ' ' . $amount . ' ' . $description . ' ' . $sessionId, 'error');
-                UserCreditManager::releaseUserCredit($modelUser->id, $amount, $description, 1, $sessionId);
-            }
-
-            // Redireciona para a tela de sucesso
-            $this->render(strtolower($modelMethodPay->payment_method), [
-                'result' => 'success',
-            ]);
-            exit;
+            $user = User::model()->findByPk((int) Yii::app()->session['id_user']);
+            if (!$user) { throw new Exception('Stripe return requires customer session'); }
+            $method = $payments->method($_GET['id_method'] ?? 0, $_GET['agent'] ?? null, $user->id_user);
+            $session = $payments->retrieve($method, $_GET['session_id'] ?? '');
+            if ($payments->credit($method, $session, $user->id)) { $result = 'success'; }
         } catch (Exception $e) {
-            Yii::log("Erro Stripe: " . $e->getMessage(), 'error');
-            $this->render(strtolower($modelMethodPay->payment_method), [
-                'result' => 'error',
-            ]);
+            $payments->log('return_not_completed');
         }
+        $this->render('stripe', ['result'=>$result]);
     }
+
     public function actionStripError()
     {
-        $modelMethodPay = Methodpay::model()->find('payment_method = "Stripe"');
-
-        $this->render(strtolower($modelMethodPay->payment_method), [
-            'result' => 'error',
-        ]);
+        $this->render('stripe', ['result'=>'error']);
     }
 }

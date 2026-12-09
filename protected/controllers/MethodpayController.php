@@ -43,6 +43,7 @@ class MethodpayController extends Controller
         'P2P_tax_amount',
         'client_id',
         'client_secret',
+        'stripe_webhook_secret',
         'SLAppToken',
         'SLAccessToken',
         'SLSecret',
