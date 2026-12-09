@@ -56,7 +56,7 @@ Ext.define('MBilling.view.callFailed.List', {
             header: t('CallerID'),
             dataIndex: 'callerid',
             flex: 3,
-            hidden: true,
+            hidden: false,
             hideable: true
         }, {
             header: t('Number'),
