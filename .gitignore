@@ -99,3 +99,6 @@ protected/tests
 protected/runtime/application.log
 classic/test
 tests
+tools
+resources/ia_agent/INSTALL.md
+resources/ia_agent/README.md

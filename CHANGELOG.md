@@ -6,6 +6,12 @@ migration instructions remain authoritative for deployment.
 
 ## Unreleased
 
+### Fixed
+
+- Restrict inbound identification to the provider IP for static PJSIP trunks
+  with `insecure=invite`, preserving outbound authentication and registration
+  and keeping dynamic gateways authenticated.
+
 ### Added
 
 - Added daily, monthly, and all-time CDR summaries grouped by rated prefix,
