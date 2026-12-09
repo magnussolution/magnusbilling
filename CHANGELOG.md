@@ -12,6 +12,13 @@ migration instructions remain authoritative for deployment.
   including prefix search, destination, answered and failed calls, buy and sell
   totals, gross profit, markup percentage, ALOC, and ASR.
 
+### Fixed
+
+- Backfill all historical prefix summaries on first run, keep prefix updates
+  independent from other CDR dimensions, and handle failed-only periods without
+  producing a null ALOC value.
+- Display prefix-summary months in `MM/YYYY` format.
+
 ### Documentation
 
 - Reworked the repository introduction, installation, migration, development,

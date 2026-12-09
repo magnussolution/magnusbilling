@@ -7,12 +7,14 @@ class SummaryTablesCdrCommand extends CConsoleCommand
     const DAY_USER = 'pkg_cdr_summary_day_user';
     const DAY_TRUNK = 'pkg_cdr_summary_day_trunk';
     const DAY_PREFIX = 'pkg_cdr_summary_day_prefix';
+    const DAY_PREFIX_CHECKPOINT = 'pkg_cdr_summary_day_prefix_v2';
     const DAY_AGENT = 'pkg_cdr_summary_day_agent';
     const MONTH_DID = 'pkg_cdr_summary_month_did';
 
     private $day;
     private $isBackfill = false;
     private $affectedDays = [];
+    private $affectedPrefixDays = [];
     private $affectedUserIds = [];
     private $affectedTrunkIds = [];
     private $affectedPrefixIds = [];
@@ -136,20 +138,34 @@ class SummaryTablesCdrCommand extends CConsoleCommand
 
     public function perDayPrefix()
     {
-        $checkpoint = $this->getCheckpoint(self::DAY_PREFIX);
+        $checkpoint = $this->getCheckpoint(self::DAY_PREFIX_CHECKPOINT);
         $maxCdrId = $this->maxId('pkg_cdr');
         $maxFailedId = $this->maxId('pkg_cdr_failed');
-        if ($this->isBackfill || $checkpoint === false) {
-            $this->addAffectedDay($this->day);
+        if ($this->isBackfill) {
+            $this->addAffectedPrefixDay($this->day);
             $this->collectExistingIds(self::DAY_PREFIX, 'id_prefix', $this->day, 'prefix');
             $tx = Yii::app()->db->beginTransaction();
             try {
                 $this->deleteDay(self::DAY_PREFIX, $this->day);
                 $this->upsertDayPrefix(0, $maxCdrId, 0, $maxFailedId, $this->day, $this->nextDay($this->day));
                 $this->finalizeDayPrefix([$this->day]);
-                if (!$this->isBackfill) {
-                    $this->saveCheckpoint(self::DAY_PREFIX, $maxCdrId, $maxFailedId);
-                }
+                $tx->commit();
+            } catch (Exception $e) {
+                $this->rollback($tx);
+                throw $e;
+            }
+            $this->log('perDayPrefix backfill');
+            return;
+        }
+        if ($checkpoint === false) {
+            $this->collectPrefixSourceDays('pkg_cdr', 0, $maxCdrId);
+            $this->collectPrefixSourceDays('pkg_cdr_failed', 0, $maxFailedId);
+            $tx = Yii::app()->db->beginTransaction();
+            try {
+                $this->execute('DELETE FROM ' . self::DAY_PREFIX);
+                $this->upsertDayPrefix(0, $maxCdrId, 0, $maxFailedId);
+                $this->finalizeDayPrefix(array_keys($this->affectedPrefixDays));
+                $this->saveCheckpoint(self::DAY_PREFIX_CHECKPOINT, $maxCdrId, $maxFailedId);
                 $tx->commit();
             } catch (Exception $e) {
                 $this->rollback($tx);
@@ -160,16 +176,16 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         }
         $tx = Yii::app()->db->beginTransaction();
         try {
-            $checkpoint = $this->getCheckpoint(self::DAY_PREFIX, true);
+            $checkpoint = $this->getCheckpoint(self::DAY_PREFIX_CHECKPOINT, true);
             $maxCdrId = $this->maxId('pkg_cdr');
             $maxFailedId = $this->maxId('pkg_cdr_failed');
             $lastCdrId = (int) $checkpoint['cdr_id'];
             $lastFailedId = (int) $checkpoint['cdr_falide_id'];
-            $this->collectSourceDays('pkg_cdr', $lastCdrId, $maxCdrId);
-            $this->collectSourceDays('pkg_cdr_failed', $lastFailedId, $maxFailedId);
+            $this->collectPrefixSourceDays('pkg_cdr', $lastCdrId, $maxCdrId);
+            $this->collectPrefixSourceDays('pkg_cdr_failed', $lastFailedId, $maxFailedId);
             $this->upsertDayPrefix($lastCdrId, $maxCdrId, $lastFailedId, $maxFailedId);
-            $this->finalizeDayPrefix(array_keys($this->affectedDays));
-            $this->saveCheckpoint(self::DAY_PREFIX, $maxCdrId, $maxFailedId);
+            $this->finalizeDayPrefix(array_keys($this->affectedPrefixDays));
+            $this->saveCheckpoint(self::DAY_PREFIX_CHECKPOINT, $maxCdrId, $maxFailedId);
             $tx->commit();
         } catch (Exception $e) {
             $this->rollback($tx);
@@ -228,7 +244,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                 $sql = "INSERT INTO pkg_cdr_summary_day
                             (day, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
                              buycost, sessionbill, lucro, asr)
-                        SELECT :day, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                        SELECT :day, SUM(sessiontime), COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0),
                                SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                                SUM(sessionbill) - SUM(buycost),
                                SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -253,7 +269,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                 $sql = "INSERT INTO pkg_cdr_summary_month
                             (month, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
                              buycost, sessionbill, lucro, asr)
-                        SELECT :month, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                        SELECT :month, SUM(sessiontime), COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0),
                                SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                                SUM(sessionbill) - SUM(buycost),
                                SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -295,7 +311,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                             (month, id_user, sessiontime, aloc_all_calls, nbcall,
                              nbcall_fail, buycost, sessionbill, lucro, isAgent, agent_bill, asr)
                         SELECT :month, id_user, SUM(sessiontime),
-                               SUM(sessiontime) / NULLIF(SUM(nbcall), 0), SUM(nbcall),
+                               COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0), SUM(nbcall),
                                SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                                IF(MAX(COALESCE(isAgent, 0)) = 1,
                                   SUM(agent_bill) - SUM(sessionbill),
@@ -340,7 +356,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                             (month, id_trunk, sessiontime, aloc_all_calls, nbcall,
                              nbcall_fail, buycost, sessionbill, lucro, asr)
                         SELECT :month, id_trunk, SUM(sessiontime),
-                               SUM(sessiontime) / NULLIF(SUM(nbcall), 0), SUM(nbcall),
+                               COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0), SUM(nbcall),
                                SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                                SUM(sessionbill) - SUM(buycost),
                                SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -366,7 +382,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         $in = $this->inClause(array_keys($this->affectedPrefixIds), 'month_prefix', $idParams);
         $tx = Yii::app()->db->beginTransaction();
         try {
-            foreach ($this->affectedMonths() as $month => $range) {
+            foreach ($this->affectedPrefixMonths() as $month => $range) {
                 $deleteParams = array_merge($idParams, [':month' => $month]);
                 $params = array_merge($idParams, [
                     ':month' => $month,
@@ -382,7 +398,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                             (month, id_prefix, sessiontime, aloc_all_calls, nbcall,
                              nbcall_fail, buycost, sessionbill, lucro, asr)
                         SELECT :month, id_prefix, SUM(sessiontime),
-                               SUM(sessiontime) / NULLIF(SUM(nbcall), 0), SUM(nbcall),
+                               COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0), SUM(nbcall),
                                SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                                SUM(sessionbill) - SUM(buycost),
                                SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -412,7 +428,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
             $sql = "INSERT INTO pkg_cdr_summary_user
                         (id_user, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
                          buycost, sessionbill, lucro, asr, isAgent, agent_bill)
-                    SELECT id_user, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                    SELECT id_user, SUM(sessiontime), COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0),
                            SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                            IF(MAX(COALESCE(isAgent, 0)) = 1,
                               SUM(agent_bill) - SUM(sessionbill),
@@ -442,7 +458,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
             $sql = "INSERT INTO pkg_cdr_summary_trunk
                         (id_trunk, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
                          buycost, sessionbill, lucro, asr)
-                    SELECT id_trunk, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                    SELECT id_trunk, SUM(sessiontime), COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0),
                            SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                            SUM(sessionbill) - SUM(buycost),
                            SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -469,7 +485,7 @@ class SummaryTablesCdrCommand extends CConsoleCommand
             $sql = "INSERT INTO pkg_cdr_summary_prefix
                         (id_prefix, sessiontime, aloc_all_calls, nbcall, nbcall_fail,
                          buycost, sessionbill, lucro, asr)
-                    SELECT id_prefix, SUM(sessiontime), SUM(sessiontime) / NULLIF(SUM(nbcall), 0),
+                    SELECT id_prefix, SUM(sessiontime), COALESCE(SUM(sessiontime) / NULLIF(SUM(nbcall), 0), 0),
                            SUM(nbcall), SUM(nbcall_fail), SUM(buycost), SUM(sessionbill),
                            SUM(sessionbill) - SUM(buycost),
                            SUM(nbcall) / NULLIF(SUM(nbcall) + SUM(nbcall_fail), 0) * 100
@@ -767,6 +783,18 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         foreach ($days as $day) { $this->addAffectedDay($day); }
     }
 
+    private function collectPrefixSourceDays($table, $lastId, $maxId)
+    {
+        if ($maxId <= $lastId) { return; }
+        if (!in_array($table, ['pkg_cdr','pkg_cdr_failed'], true)) {
+            throw new InvalidArgumentException('Unsupported CDR source table');
+        }
+        $days = Yii::app()->db->createCommand(
+            "SELECT DISTINCT DATE(starttime) FROM {$table} WHERE id>:last AND id<=:max AND id_prefix>0"
+        )->queryColumn([':last'=>$lastId, ':max'=>$maxId]);
+        foreach ($days as $day) { $this->addAffectedPrefixDay($day); }
+    }
+
     private function collectExistingIds($table, $column, $day, $type)
     {
         $allowed = [
@@ -798,6 +826,8 @@ class SummaryTablesCdrCommand extends CConsoleCommand
                 'SELECT id_trunk FROM pkg_cdr_summary_day_trunk WHERE day=:day'
             )->queryColumn([':day'=>$day]);
             foreach ($trunks as $id) { $this->affectedTrunkIds[(int)$id] = true; }
+        }
+        foreach (array_keys($this->affectedPrefixDays) as $day) {
             $prefixes = Yii::app()->db->createCommand(
                 'SELECT id_prefix FROM pkg_cdr_summary_day_prefix WHERE day=:day'
             )->queryColumn([':day'=>$day]);
@@ -815,9 +845,24 @@ class SummaryTablesCdrCommand extends CConsoleCommand
         return $months;
     }
 
+    private function affectedPrefixMonths()
+    {
+        $months = [];
+        foreach (array_keys($this->affectedPrefixDays) as $day) {
+            $first = date('Y-m-01', strtotime($day));
+            $months[date('Ym', strtotime($day))] = [$first, date('Y-m-01', strtotime($first.' +1 month'))];
+        }
+        return $months;
+    }
+
     private function addAffectedDay($day)
     {
         if ($this->validateDate($day)) { $this->affectedDays[$day] = true; }
+    }
+
+    private function addAffectedPrefixDay($day)
+    {
+        if ($this->validateDate($day)) { $this->affectedPrefixDays[$day] = true; }
     }
 
     private function deleteDay($table, $day)
