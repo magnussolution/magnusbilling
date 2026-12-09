@@ -20,6 +20,10 @@ class HttpRequest extends CHttpRequest
                 }
             }
         }
+        // PayPal IPN authenticates the raw POST with PayPal before processing credit.
+        if (in_array(strtolower(trim($route, '/')), ['paypal', 'paypal/index'], true)) {
+            return;
+        }
         $allow = [
             'molpay',
             'whatsappwebhook',

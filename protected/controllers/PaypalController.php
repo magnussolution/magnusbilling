@@ -1,147 +1,201 @@
 <?php
 
-/**
- * Url for paypal ruturn http://ip/billing/index.php/paypal .
- */
+/** PayPal Payments Standard: method/owner-bound checkout and verified IPN. */
 class PaypalController extends Controller
 {
-
     public function actionIndex()
     {
-
-        /*$_POST = array(
-        'mc_gross' => '50.00',
-        'protection_eligibility' => 'Ineligible',
-        'payer_id' => 'WVJ3YK6545HDVC',
-        'tax' => '0.00',
-        'payment_date' => '15:01:54 Jan 18, 2013 PST',
-        'payment_status' => 'Completed',
-        'charset' => 'windows-1252',
-        'first_name' => 'Anibal',
-        'mc_fee' => '4.00',
-        'notify_version' => '3.7',
-        'custom' => '',
-        'payer_status' => 'verified',
-        'business' => 'financiero@magnussolution.com.com',
-        'quantity' => '1',
-        'verify_sign' => 'A9LC3Qajo-H2V8mPq4eIktRPDNMDNt.Rmhgxk0LTN6wGo2lI1cLs',
-        'payer_email' => 'amenezes@hotmail.com',
-        'txn_id' => '4Y190387AG109562T',
-        'payment_type' => 'instant',
-        'payer_business_name' => 'eCampus',
-        'last_name' => 'de Neto',
-        'receiver_email' => 'magnusadilsom@gmail.com',
-        'payment_fee' => '4.00',
-        'receiver_id' => 'HVUEC4FXXDVDB',
-        'txn_type' => 'web_accept',
-        'item_name' => 'user, 44767',
-        'mc_currency' => 'USD',
-        'item_number' => '1458545545-user-110',
-        'residence_country' => 'AR',
-        'handling_amount' => '0.00',
-        'transaction_subject' => 'user, 44767',
-        'payment_gross' => '50.00',
-        'shipping' => '0.00',
-        'ipn_track_id' => 'ed832d58e566b'
-        );*/
-
-        Yii::log(print_r($_POST, true), 'error');
-
-        $ipn      = new PaypalIPN();
-        $verified = $ipn->verifyIPN();
-        if ($verified) {
-            Yii::log('EPAYMENT PAYPAL: verification successful', 'info');
-
-            $modelMethodpay = Methodpay::model()->find("payment_method LIKE 'Paypal'");
-            if (!isset($modelMethodpay->id)) {
-                exit;
-            }
-
-            if (! $this->isConfiguredPaypalReceiver($_POST, $modelMethodpay->username)) {
-                Yii::log('EPAYMENT PAYPAL: receiver does not match configured merchant', 'error');
-                header("HTTP/1.1 200 OK");
+        if (!Yii::app()->request->isPostRequest) {
+            http_response_code(200);
+            return;
+        }
+        try {
+            if (!$this->verifyPaypalIpn()) {
+                $this->paypalLog('verification_failed');
+                http_response_code(200);
                 return;
             }
-
-            // assign posted variables to local variables
-            $item_name        = $_POST['item_name'];
-            $payment_status   = $_POST['payment_status'];
-            $amount           = $modelMethodpay->fee == 1 ? $_POST['mc_gross'] - $_POST['mc_fee'] : $_POST['mc_gross'];
-            $payment_currency = $_POST['mc_currency'];
-            $txn_id           = $_POST['txn_id'];
-            $receiver_email   = $_POST['receiver_email'];
-            $payer_email      = $_POST['payer_email'];
-            $item_number      = $_POST['item_number'];
-            $description      = 'Paypal, Nro. de transaccion ' . $txn_id;
-            $date             = date('Ymd');
-
-            $identification = Util::getDataFromMethodPay($item_number);
-            if (!is_array($identification)) {
-                exit;
-            }
-            $username = $identification['username'];
-            $id_user  = $identification['id_user'];
-
-            Yii::log('EPAYMENT PAYPAL: OK CONTINE TO ADD CREDIT', 'info');
-
-            if ($_POST['payment_status'] == 'Completed') {
-                Yii::log('PAYMENT VERIFIED', 'info');
-                $modelUser = User::model()->findByPk((int) $id_user);
-
-                if (isset($modelUser->id) && Refill::model()->countRefill($txn_id, $modelUser->id) == 0) {
-
-                    //checa se o usaurio ja fez pagamentos
-                    if ($this->config['global']['paypal_new_user'] == 0) {
-                        $modelRefillCount = Refill::model()->count('id_user = :key', array(':key' => $modelUser->id));
-
-                        if ($modelRefillCount == 0) {
-                            $mail_subject = "RECURRING SERVICES : PAYPAL";
-                            $mail_content = "SERVICE NAME = PAYPAL";
-                            $mail_content .= "\n\nCARDID = " . $modelUser->id;
-                            $mail_content .= "\nTotal transation = " . $amount;
-                            $mail_content .= "\nERROR,  PAYMENT STARTD BUT NO COMPLETE, FISRT PAYMENT FOR USER " . $modelUser->username . ",   TRANSACTION ID " . $txn_id . "";
-
-                            $mail = new Mail(null, $modelUser->id, null, $mail_content, $mail_subject);
-                            $mail->send($this->config['global']['admin_email']);
-                            fclose($fp);
-                            header("HTTP/1.1 200 OK");
-                            exit;
-                        } else {
-                            Yii::log($modelUser->id . ' ' . $amount . ' ' . $description . ' ' . $txn_id, 'error');
-                            UserCreditManager::releaseUserCredit($modelUser->id, $amount, $description, 1, $txn_id);
-                        }
-
-                    } else {
-                        Yii::log($modelUser->id . ' ' . $amount . ' ' . $description . ' ' . $txn_id, 'error');
-                        UserCreditManager::releaseUserCredit($modelUser->id, $amount, $description, 1, $txn_id);
-                    }
-                } else {
-                    Yii::log('USERNAE NOT FOUND', 'info');
-                }
-            }
-        } else {
-            Yii::log('EPAYMENT PAYPAL: VERIFICATION FAILED', 'info');
+        } catch (Exception $e) {
+            $this->paypalLog('verification_unavailable');
+            throw new CHttpException(503, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
         }
-        header("HTTP/1.1 200 OK");
+        if (!isset($_POST['payment_status']) || $_POST['payment_status'] !== 'Completed') {
+            $this->paypalLog('not_completed');
+            http_response_code(200);
+            return;
+        }
+        $method = $this->paypalMethod();
+        if (!$method || !$this->isConfiguredPaypalReceiver($_POST, $method->username)) {
+            $this->paypalLog('merchant_rejected');
+            http_response_code(200);
+            return;
+        }
+        $gross = isset($_POST['mc_gross']) ? $_POST['mc_gross'] : null;
+        $currency = isset($_POST['mc_currency']) ? $_POST['mc_currency'] : null;
+        $txn = isset($_POST['txn_id']) ? $_POST['txn_id'] : null;
+        $reference = isset($_POST['item_number']) ? $_POST['item_number'] : null;
+        if (!is_string($gross) || !preg_match('/^\d{1,9}(?:\.\d{1,2})?$/D', $gross) || (float) $gross <= 0 ||
+            !is_string($currency) || $currency !== PaypalPayment::currency($this->config['global']['base_currency']) ||
+            !is_string($txn) || !preg_match('/^[A-Za-z0-9-]{1,64}$/D', $txn) || !is_string($reference)) {
+            $this->paypalLog('payment_fields_rejected');
+            http_response_code(200);
+            return;
+        }
+        $gross = number_format((float) $gross, 2, '.', '');
+        if (isset($_POST['custom']) && $_POST['custom'] !== '') {
+            $identification = PaypalPayment::verifiedContext($_POST['custom'], $method, $reference, $gross, $currency);
+        } else {
+            // Preserve outstanding legacy buttons, while enforcing receiver, currency and owner.
+            $identification = preg_match('/^\d{14}-(.+)-([1-9]\d*)$/D', $reference, $legacy)
+                ? ['id_user' => (int) $legacy[2], 'username' => $legacy[1]] : false;
+        }
+        $user = $identification ? User::model()->findByPk((int) $identification['id_user']) : null;
+        if (!$user || (int) $user->id_user !== (int) $method->id_user ||
+            (isset($identification['username']) && $identification['username'] !== $user->username)) {
+            $this->paypalLog('beneficiary_or_context_rejected');
+            http_response_code(200);
+            return;
+        }
+        $amount = (float) $gross;
+        // Keep the historical PayPal flag: fee=1 deducts mc_fee, not an extra percentage.
+        if ($method->fee == 1) {
+            $fee = isset($_POST['mc_fee']) ? $_POST['mc_fee'] : null;
+            if (!is_string($fee) || !preg_match('/^\d{1,9}(?:\.\d{1,2})?$/D', $fee) || (float) $fee >= $amount) {
+                $this->paypalLog('fee_rejected');
+                http_response_code(200);
+                return;
+            }
+            $amount = round($amount - (float) $fee, 4);
+        }
+        $this->creditPaypalPayment($method, $user, $amount, $txn);
+        http_response_code(200);
+    }
+
+    protected function verifyPaypalIpn()
+    {
+        $ipn = new PaypalIPN();
+        return $ipn->verifyIPN();
+    }
+
+    protected function paypalMethod()
+    {
+        $criteria = ['condition' => 'LOWER(t.payment_method) = :type',
+            'params' => [':type' => 'paypal'], 'limit' => 2];
+        if (isset($_GET['agent'])) {
+            if (!is_string($_GET['agent']) || trim($_GET['agent']) === '') {
+                return null;
+            }
+            $criteria['join'] = 'INNER JOIN pkg_user owner ON owner.id = t.id_user';
+            $criteria['condition'] .= ' AND owner.username = :agent';
+            $criteria['params'][':agent'] = trim($_GET['agent']);
+        } else {
+            $criteria['condition'] .= ' AND t.id_user = :owner';
+            $criteria['params'][':owner'] = 1;
+        }
+        if (isset($_GET['id_method'])) {
+            if (!is_string($_GET['id_method']) || !preg_match('/^[1-9]\d*$/D', $_GET['id_method'])) {
+                return null;
+            }
+            $criteria['condition'] .= ' AND t.id = :id';
+            $criteria['params'][':id'] = (int) $_GET['id_method'];
+        }
+        $methods = Methodpay::model()->findAll($criteria);
+        return count($methods) === 1 ? $methods[0] : null;
+    }
+
+    protected function creditPaypalPayment($method, $user, $amount, $txn)
+    {
+        $transaction = Yii::app()->db->beginTransaction();
+        try {
+            $sql = 'SELECT id FROM pkg_user WHERE id = :id';
+            if (Yii::app()->db->driverName === 'mysql') {
+                $sql .= ' FOR UPDATE';
+            }
+            Yii::app()->db->createCommand($sql)->queryScalar([':id' => (int) $user->id]);
+            $user = User::model()->findByPk((int) $user->id);
+            if (!$user || (int) $user->id_user !== (int) $method->id_user) {
+                throw new Exception('PayPal beneficiary owner changed');
+            }
+            if (Refill::model()->countRefill($txn, $user->id) > 0) {
+                $transaction->commit();
+                $this->paypalLog('duplicate_skipped', ['txn_id' => $txn]);
+                return;
+            }
+            if ($this->config['global']['paypal_new_user'] == 0 &&
+                Refill::model()->count('id_user = :id', [':id' => $user->id]) == 0) {
+                $transaction->commit();
+                $this->notifyBlockedPaypalUser($user, $amount, $txn);
+                $this->paypalLog('first_payment_requires_review', ['user_id' => $user->id, 'txn_id' => $txn]);
+                return;
+            }
+            $description = 'Paypal, Nro. de transaccion ' . $txn;
+            $refill = new Refill;
+            $refill->id_user = $user->id;
+            $refill->credit = $amount;
+            $refill->payment = 1;
+            $refill->description = $description;
+            $user->credit += $amount;
+            if (!$refill->save() || !$user->save()) {
+                throw new Exception('PayPal credit persistence failed');
+            }
+            $transaction->commit();
+            $this->paypalLog('credit_committed', ['method_id' => $method->id, 'owner_id' => $method->id_user,
+                'user_id' => $user->id, 'credit' => $amount, 'txn_id' => $txn, 'refill_id' => $refill->id]);
+        } catch (Exception $e) {
+            if ($transaction->active) {
+                $transaction->rollback();
+            }
+            $this->paypalLog('credit_failed', ['txn_id' => $txn]);
+            throw new CHttpException(500, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+        }
+        try {
+            $this->sendPaypalRefillMail($user, $refill, $description);
+        } catch (Exception $e) {
+            $this->paypalLog('refill_email_failed', ['txn_id' => $txn]);
+        }
+        try {
+            ServicesProcess::checkIfServiceToPayAfterRefill($user->id);
+        } catch (Exception $e) {
+            $this->paypalLog('services_processing_failed', ['txn_id' => $txn]);
+        }
+    }
+
+    protected function sendPaypalRefillMail($user, $refill, $description)
+    {
+        $mail = new Mail(Mail::$TYPE_REFILL, $user->id);
+        $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
+        $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $refill->credit);
+        $mail->replaceInEmail(Mail::$DESCRIPTION, $description);
+        $mail->send();
+    }
+
+    protected function notifyBlockedPaypalUser($user, $amount, $txn)
+    {
+        $subject = 'RECURRING SERVICES : PAYPAL';
+        $content = "SERVICE NAME = PAYPAL\n\nCARDID = " . $user->id;
+        $content .= "\nTotal transation = " . $amount;
+        $content .= "\nERROR,  PAYMENT STARTD BUT NO COMPLETE, FISRT PAYMENT FOR USER " . $user->username . ",   TRANSACTION ID " . $txn;
+        $mail = new Mail(null, $user->id, null, $content, $subject);
+        $mail->send($this->config['global']['admin_email']);
+    }
+
+    protected function paypalLog($event, $details = [])
+    {
+        Yii::log('EPAYMENT PAYPAL ' . json_encode(['event' => $event, 'details' => $details]), 'error', 'application.paypal');
     }
 
     protected function isConfiguredPaypalReceiver($ipn, $configuredReceiver)
     {
         $configuredReceiver = strtolower(trim((string) $configuredReceiver));
-        if ($configuredReceiver === '' || ! is_array($ipn)) {
+        if ($configuredReceiver === '' || !is_array($ipn)) {
             return false;
         }
-
-        foreach (['receiver_email', 'business'] as $receiverField) {
-            if (! isset($ipn[$receiverField]) || trim((string) $ipn[$receiverField]) === '') {
-                continue;
-            }
-
-            if (hash_equals($configuredReceiver, strtolower(trim((string) $ipn[$receiverField])))) {
+        foreach (['receiver_email', 'business'] as $field) {
+            if (isset($ipn[$field]) && is_string($ipn[$field]) &&
+                hash_equals($configuredReceiver, strtolower(trim($ipn[$field])))) {
                 return true;
             }
         }
-
         return false;
     }
 }
@@ -215,7 +269,7 @@ class PaypalIPN
         $raw_post_array = explode('&', $raw_post_data);
         $myPost         = array();
         foreach ($raw_post_array as $keyval) {
-            $keyval = explode('=', $keyval);
+            $keyval = explode('=', $keyval, 2);
             if (count($keyval) == 2) {
                 // Since we do not want the plus in the datetime string to be encoded to a space, we manually encode it.
                 if ($keyval[0] === 'payment_date') {
@@ -258,6 +312,7 @@ class PaypalIPN
         }
         curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_HTTPHEADER, array(
             'User-Agent: PHP-IPN-Verification-Script',
             'Connection: Close',
