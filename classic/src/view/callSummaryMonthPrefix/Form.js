@@ -10,7 +10,7 @@ Ext.define('MBilling.view.callSummaryMonthPrefix.Form', {
         me.items = [{
             name: 'sumsessiontime',
             fieldLabel: t('Duration'),
-            renderer: Ext.util.Format.numberRenderer('0')
+            renderer: Ext.util.Format.numberRenderer('0.000')
         }, {
             name: 'sumsessionbill',
             fieldLabel: t('Sell price'),

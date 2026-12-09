@@ -7,6 +7,7 @@
 $root = dirname(__DIR__, 3);
 $command = file_get_contents($root . '/protected/commands/SummaryTablesCdrCommand.php');
 $monthView = file_get_contents($root . '/classic/src/view/callSummaryMonthPrefix/List.js');
+$callFailedView = file_get_contents($root . '/classic/src/view/callFailed/List.js');
 
 function check($condition, $message)
 {
@@ -34,4 +35,17 @@ check(substr_count($command,
 check(strpos($monthView, "dateRenderer('m/Y')") !== false,
     'monthly prefix reports must display MM/YYYY');
 
-echo "PASS: historical prefix bootstrap, failed-only ALOC, and month display checks.\n";
+foreach (['Day', 'Month', 'Per'] as $period) {
+    $viewDirectory = $root . '/classic/src/view/callSummary' . $period . 'Prefix/';
+    $listView = file_get_contents($viewDirectory . 'List.js');
+    $formView = file_get_contents($viewDirectory . 'Form.js');
+    check(strpos($listView, "numberRenderer('0.000')") !== false,
+        $period . ' prefix duration must use three decimal places');
+    check(strpos($formView, "numberRenderer('0.000')") !== false,
+        $period . ' prefix total duration must use three decimal places');
+}
+
+check((bool) preg_match("/header: t\\('CallerID'\\).*?hidden: false/s", $callFailedView),
+    'CallerID must be visible by default in failed CDRs');
+
+echo "PASS: prefix bootstrap, ALOC, date/duration formatting, and CallerID defaults.\n";

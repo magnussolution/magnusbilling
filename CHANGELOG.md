@@ -18,6 +18,8 @@ migration instructions remain authoritative for deployment.
   independent from other CDR dimensions, and handle failed-only periods without
   producing a null ALOC value.
 - Display prefix-summary months in `MM/YYYY` format.
+- Format prefix-summary duration in minutes to three decimal places and show
+  CallerID by default in the failed-CDR grid.
 
 ### Documentation
 

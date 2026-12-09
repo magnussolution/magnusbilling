@@ -38,6 +38,7 @@ Ext.define('MBilling.view.callSummaryDayPrefix.List', {
         }, {
             header: t('Duration') + '/Min',
             dataIndex: 'sessiontime',
+            renderer: Ext.util.Format.numberRenderer('0.000'),
             flex: 2
         }, {
             header: t('ALOC all calls'),
