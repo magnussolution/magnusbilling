@@ -12,7 +12,7 @@ Ext.define('MBilling.view.callSummaryMonthPrefix.List', {
         me.allowDelete = false;
         me.columns = [{
             header: t('Month'),
-            renderer: Ext.util.Format.dateRenderer('m/Y'),
+            renderer: Ext.util.Format.dateRenderer('Y-m'),
             dataIndex: 'month',
             filter: {
                 type: 'date',
