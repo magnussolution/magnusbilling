@@ -4,9 +4,10 @@
  * Native NOWPayments checkout: pkg_method_pay.payment_method = nowpayments.
  * client_id = API Key; client_secret = IPN Secret used to authenticate callbacks.
  * No URL or username configuration is needed.
- * Callback: https://HOST/mbilling/index.php/nowpayments/ipn
- * Without a method ID, the unique nowpayments method is selected. Ambiguous
- * matches are rejected. Disabled methods can still finish pending invoices.
+ * Callback: https://HOST/mbilling/index.php/nowpayments/ipn?id_method=METHOD_ID
+ * Agent callbacks also include agent=USERNAME; without agent, callbacks select
+ * the administrator (id_user=1). Legacy callbacks without id_method require
+ * one method per owner. Disabled methods can still finish pending invoices.
  * Requires InnoDB, cURL, public HTTPS and the nowpayments CSRF exception.
  * Uses base_currency and deducts provider costs plus pkg_method_pay.fee (%).
  * Keep refill descriptions unchanged because they prevent duplicate credits.
@@ -21,8 +22,8 @@ class NowpaymentsController extends Controller
 
     public function actionIndex()
     {
-        $method = $this->paymentMethod(isset($_GET['id_method']) ? $_GET['id_method'] : 0);
         $user = User::model()->findByPk((int) Yii::app()->session['id_user']);
+        $method = $this->paymentMethod(isset($_GET['id_method']) ? $_GET['id_method'] : 0, true, $user ? (int) $user->id_user : 1);
         $amount = isset($_GET['amount']) && is_scalar($_GET['amount']) ? (string) $_GET['amount'] : '';
         if ($user && $this->ownsMethod($method, $user) && $amount === '') {
             header('Content-Type: text/html; charset=utf-8');
@@ -65,7 +66,7 @@ class NowpaymentsController extends Controller
             'price_currency' => $currency,
             'is_fee_paid_by_user' => false,
             'order_id' => $order,
-            'ipn_callback_url' => $this->createAbsoluteUrl('nowpayments/ipn'),
+            'ipn_callback_url' => $this->callbackUrl($method),
         ]);
         $url = isset($invoice['invoice_url']) ? $invoice['invoice_url'] : '';
         $parts = parse_url($url);
@@ -86,7 +87,7 @@ class NowpaymentsController extends Controller
         if (Yii::app()->request->requestType !== 'POST') {
             $this->invalid(405);
         }
-        $method = $this->paymentMethod(0, false);
+        $method = $this->paymentMethod(isset($_GET['id_method']) ? $_GET['id_method'] : 0, false);
         $rawBody = $this->readPayload();
         $body = json_decode($rawBody, true);
         $jsonError = json_last_error_msg();
@@ -274,31 +275,60 @@ class NowpaymentsController extends Controller
         return (int) $method->id_user === (int) $user->id_user;
     }
 
-    protected function paymentMethod($id, $requireActive = true)
+    protected function callbackUrl($method)
     {
-        $method = null;
-        if (is_scalar($id) && ((string) $id === '0' || (string) $id === '')) {
-            $methods = Methodpay::model()->findAll([
-                'condition' => 'payment_method = :method' . ($requireActive ? ' AND active = 1' : ''),
-                'params' => [':method' => 'nowpayments'],
-                'limit' => 2,
-            ]);
-            $this->diagnostic('payment_method_type_lookup', [
-                'matches' => count($methods),
-                'require_active' => $requireActive,
-            ]);
-            if (count($methods) !== 1) {
+        $params = ['id_method' => (int) $method->id];
+        if ((int) $method->id_user !== 1) {
+            $owner = User::model()->findByPk((int) $method->id_user);
+            if (!$owner || (int) $owner->id !== (int) $method->id_user || trim((string) $owner->username) === '') {
+                $this->diagnostic('callback_owner_invalid', ['owner_id' => (int) $method->id_user]);
                 $this->invalid();
             }
-            $method = $methods[0];
-        } elseif (is_scalar($id)) {
-            $method = Methodpay::model()->findByPk((int) $id);
+            $params['agent'] = $owner->username;
         }
+        return $this->createAbsoluteUrl('nowpayments/ipn', $params);
+    }
+
+    protected function paymentMethod($id, $requireActive = true, $ownerId = 1)
+    {
+        if (!is_scalar($id) || ((string) $id !== '' && !preg_match('/^\d+$/D', (string) $id))) {
+            $this->invalid();
+        }
+        $criteria = [
+            'condition' => 't.payment_method = :method' . ($requireActive ? ' AND t.active = 1' : ''),
+            'params' => [':method' => 'nowpayments'],
+            'limit' => 2,
+        ];
+        if (isset($_GET['agent'])) {
+            if (!is_string($_GET['agent']) || trim($_GET['agent']) === '') {
+                $this->invalid();
+            }
+            $criteria['join'] = 'INNER JOIN pkg_user owner ON owner.id = t.id_user';
+            $criteria['condition'] .= ' AND owner.username = :agent';
+            $criteria['params'][':agent'] = trim($_GET['agent']);
+        } else {
+            $criteria['condition'] .= ' AND t.id_user = :owner_id';
+            $criteria['params'][':owner_id'] = (int) $ownerId;
+        }
+        if ((int) $id > 0) {
+            $criteria['condition'] .= ' AND t.id = :method_id';
+            $criteria['params'][':method_id'] = (int) $id;
+        }
+        $methods = Methodpay::model()->findAll($criteria);
+        $this->diagnostic('payment_method_type_lookup', [
+            'matches' => count($methods),
+            'require_active' => $requireActive,
+            'requested_method_id' => (int) $id,
+        ]);
+        if (count($methods) !== 1) {
+            $this->invalid();
+        }
+        $method = $methods[0];
         if (!$method || $method->payment_method !== 'nowpayments' ||
             ($requireActive && !$method->active)) {
             $this->invalid();
         }
-        $this->diagnostic('payment_method_found', ['method_id' => (int) $method->id, 'active' => (bool) $method->active]);
+        $this->diagnostic('payment_method_found', ['method_id' => (int) $method->id, 'owner_id' => (int) $method->id_user, 'active' => (bool) $method->active]);
         if (trim((string) $method->client_id) === '' || trim((string) $method->client_secret) === '') {
             $this->invalid();
         }
