@@ -39,10 +39,10 @@ foreach (['Day', 'Month', 'Per'] as $period) {
     $viewDirectory = $root . '/classic/src/view/callSummary' . $period . 'Prefix/';
     $listView = file_get_contents($viewDirectory . 'List.js');
     $formView = file_get_contents($viewDirectory . 'Form.js');
-    check(strpos($listView, "numberRenderer('0.000')") !== false,
-        $period . ' prefix duration must use three decimal places');
-    check(strpos($formView, "numberRenderer('0.000')") !== false,
-        $period . ' prefix total duration must use three decimal places');
+    check(strpos($listView, 'Math.floor(Number(value) || 0)') !== false,
+        $period . ' prefix duration must discard fractional minutes');
+    check(strpos($formView, 'Math.floor(Number(value) || 0)') !== false,
+        $period . ' prefix total duration must discard fractional minutes');
 }
 
 check((bool) preg_match("/header: t\\('CallerID'\\).*?hidden: false/s", $callFailedView),
