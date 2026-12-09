@@ -12,7 +12,7 @@ Ext.define('MBilling.view.callSummaryMonthPrefix.List', {
         me.allowDelete = false;
         me.columns = [{
             header: t('Month'),
-            renderer: Ext.util.Format.dateRenderer('Y-m'),
+            renderer: Ext.util.Format.dateRenderer('m/Y'),
             dataIndex: 'month',
             filter: {
                 type: 'date',
@@ -39,6 +39,9 @@ Ext.define('MBilling.view.callSummaryMonthPrefix.List', {
         }, {
             header: t('Duration') + '/Min',
             dataIndex: 'sessiontime',
+            renderer: function(value) {
+                return Math.floor(Number(value) || 0);
+            },
             flex: 2
         }, {
             header: t('ALOC all calls'),
