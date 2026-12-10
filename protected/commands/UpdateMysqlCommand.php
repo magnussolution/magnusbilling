@@ -779,6 +779,48 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.25';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.25') {
+                           $this->logMessage('Applying database migration 8.0.0.25 -> 8.0.0.26 for actual NOWPayments credit and decimal fees.');
+                           $this->executeDB("ALTER TABLE `pkg_method_pay` MODIFY `fee` DECIMAL(5,2) NOT NULL DEFAULT '0.00'");
+                           $this->executeDB(
+                               "CREATE TABLE IF NOT EXISTS `pkg_nowpayments_credit` (
+                 `id_method` INT NOT NULL,
+                 `order_hash` CHAR(64) NOT NULL,
+                 `payment_id` VARCHAR(64) NOT NULL,
+                 `id_user` INT NOT NULL,
+                 `currency` CHAR(3) NOT NULL,
+                 `pay_currency` VARCHAR(32) NOT NULL,
+                 `exchange_rate` DECIMAL(50,24) NOT NULL,
+                 `fee_percent` DECIMAL(5,2) NOT NULL,
+                 `actually_paid` DECIMAL(50,24) NOT NULL,
+                 `provider_fee` DECIMAL(30,12) NOT NULL,
+                 `credited_amount` DECIMAL(24,8) NOT NULL,
+                 `payment_status` VARCHAR(32) NOT NULL,
+                 `updated_at` DATETIME NOT NULL,
+                 PRIMARY KEY (`id_method`, `order_hash`),
+                 UNIQUE KEY `nowpayments_method_payment` (`id_method`, `payment_id`),
+                 KEY `nowpayments_credit_user` (`id_user`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3"
+                           );
+            $version = '8.0.0.26';
+            $this->update($version);
+        }
+
+        if ($version == '8.0.0.26') {
+            $this->logMessage('Applying database migration 8.0.0.26 -> 8.0.0.27 for payment notification email.');
+            if (! $this->columnExists('pkg_method_pay', 'notification_email')) {
+                $this->executeDB("ALTER TABLE `pkg_method_pay` ADD `notification_email` VARCHAR(254) NULL AFTER `client_secret`");
+            }
+            $this->executeDB(
+                "UPDATE `pkg_method_pay`
+                 SET `showFields` = CONCAT_WS(',', NULLIF(`showFields`, ''), 'notification_email')
+                 WHERE `payment_method` = 'nowpayments'
+                   AND FIND_IN_SET('notification_email', COALESCE(`showFields`, '')) = 0"
+            );
+            $version = '8.0.0.27';
+            $this->update($version);
+        }
     }
 
 

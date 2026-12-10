@@ -22,6 +22,21 @@
  * Edit /resources/locale/fr.js
  */
 return array(
+    'Payment notification email' => 'E-mail de notification de paiement',
+    'NOWPayments payment details' => 'Détails du paiement NOWPayments',
+    'Client name' => 'Nom du client',
+    'Amount actually paid' => 'Montant effectivement payé',
+    'Amount actually received' => 'Montant effectivement reçu',
+    'Credit added' => 'Crédit ajouté',
+    'Total credited for this payment' => 'Total crédité pour ce paiement',
+    'Payment date and time' => 'Date et heure du paiement',
+    'Credit date and time' => 'Date et heure du crédit',
+    'Transaction ID' => 'ID de transaction',
+    'Order ID' => 'ID de commande',
+    'NOWPayments fees' => 'Frais NOWPayments',
+    'Additional fee' => 'Frais supplémentaires',
+    'Blockchain transaction hash' => 'Empreinte de transaction blockchain',
+    'Invoice ID' => 'ID de facture',
     'Webhook signing secret' => 'Secret de signature du webhook',
     'API Key' => 'Clé API',
     'IPN Secret' => 'Secret IPN',

@@ -14,6 +14,21 @@
  * 2026
  */
 Locale.load({
+    "Payment notification email": "Электронная почта для уведомлений о платеже",
+    "NOWPayments payment details": "Детали платежа NOWPayments",
+    "Client name": "Имя клиента",
+    "Amount actually paid": "Фактически оплаченная сумма",
+    "Amount actually received": "Фактически полученная сумма",
+    "Credit added": "Зачисленная сумма",
+    "Total credited for this payment": "Всего зачислено по этому платежу",
+    "Payment date and time": "Дата и время платежа",
+    "Credit date and time": "Дата и время зачисления",
+    "Transaction ID": "ID транзакции",
+    "Order ID": "ID заказа",
+    "NOWPayments fees": "Комиссии NOWPayments",
+    "Additional fee": "Дополнительная комиссия",
+    "Blockchain transaction hash": "Хеш транзакции блокчейна",
+    "Invoice ID": "ID счёта",
     "Webhook signing secret": "Секрет подписи вебхука",
     "API Key": "Ключ API",
     "IPN Secret": "Секрет IPN",

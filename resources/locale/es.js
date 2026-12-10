@@ -14,6 +14,21 @@
  * 2026
  */
 Locale.load({
+    "Payment notification email": "Correo de notificación de pago",
+    "NOWPayments payment details": "Detalles del pago NOWPayments",
+    "Client name": "Nombre del cliente",
+    "Amount actually paid": "Importe efectivamente pagado",
+    "Amount actually received": "Importe efectivamente recibido",
+    "Credit added": "Crédito añadido",
+    "Total credited for this payment": "Total acreditado por este pago",
+    "Payment date and time": "Fecha y hora del pago",
+    "Credit date and time": "Fecha y hora del abono",
+    "Transaction ID": "ID de transacción",
+    "Order ID": "ID del pedido",
+    "NOWPayments fees": "Comisiones de NOWPayments",
+    "Additional fee": "Comisión adicional",
+    "Blockchain transaction hash": "Hash de la transacción en blockchain",
+    "Invoice ID": "ID de la factura",
     "Webhook signing secret": "Secreto de firma del webhook",
     "API Key": "Clave de API",
     "IPN Secret": "Secreto IPN",

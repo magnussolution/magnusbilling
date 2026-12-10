@@ -31,12 +31,18 @@ Ext.define('MBilling.view.smtps.List', {
             disabled: false
         }];
         me.buttonUpdateLot = false;
+        me.buttonUpdateLot = false;
         me.columns = [{
             header: t('ID'),
             dataIndex: 'id',
             flex: 1,
             hidden: true,
             hideable: App.user.isAdmin
+        }, {
+            header: t('Username'),
+            dataIndex: 'idUserusername',
+            hidden: !App.user.isAdmin,
+            flex: 2
         }, {
             header: t('Host'),
             dataIndex: 'host',

@@ -70,6 +70,12 @@ Ext.define('MBilling.view.methodPay.Form', {
             minValue: 0,
             maxValue: 100,
             decimalPrecision: 2,
+            decimalSeparator: '.',
+            baseChars: '0123456789,',
+            allowExponential: false,
+            processRawValue: function(value) {
+                return Ext.form.field.Number.prototype.processRawValue.call(this, String(value).replace(',', '.'));
+            },
             value: 0,
             fieldLabel: t('Fee'),
             allowBlank: false
@@ -104,6 +110,11 @@ Ext.define('MBilling.view.methodPay.Form', {
         }, {
             name: 'client_secret',
             fieldLabel: t('Client secret'),
+            allowBlank: true
+        }, {
+            name: 'notification_email',
+            fieldLabel: t('Payment notification email'),
+            vtype: 'email',
             allowBlank: true
         }, {
             name: 'stripe_webhook_secret',

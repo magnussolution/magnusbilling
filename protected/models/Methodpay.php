@@ -62,6 +62,10 @@ class Methodpay extends Model
         $rules = [
             ['id, payment_method, country', 'required'],
             ['active, id_user, SLIdProduto,min,max', 'numerical', 'integerOnly' => true],
+            ['notification_email', 'filter', 'filter' => 'trim'],
+            ['notification_email', 'length', 'max' => 254],
+            ['notification_email', 'email'],
+            ['fee', 'filter', 'filter' => [$this, 'normalizeFee']],
             ['fee', 'numerical', 'min' => 0, 'max' => 100],
             ['fee', 'match', 'pattern' => '/^\d{1,3}(?:\.\d{1,2})?$/D'],
             ['obs, client_id, client_secret, stripe_webhook_secret', 'length', 'max' => 500],
@@ -72,6 +76,18 @@ class Methodpay extends Model
             ['username', 'length', 'max' => 1000],
         ];
         return $this->getExtraField($rules);
+    }
+
+    public function attributeLabels()
+    {
+        return array_merge(parent::attributeLabels(), [
+            'notification_email' => Yii::t('zii', 'Payment notification email'),
+        ]);
+    }
+
+    public function normalizeFee($value)
+    {
+        return is_string($value) ? str_replace(',', '.', trim($value)) : $value;
     }
 
     /**

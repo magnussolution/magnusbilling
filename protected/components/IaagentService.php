@@ -118,7 +118,7 @@ class IaagentService
     }
     public static function externalStart(array $c, array $call): array
     {
-        $payload = ['call_id' => $call['call_id'], 'agent_id' => $c['id'], 'caller' => $call['caller'], 'did' => $call['did']];
+        $payload = ['call_id' => $call['call_id'], 'agent_id' => $c['id'], 'caller' => $call['caller'], 'did' => $call['did'], 'language' => $c['language']];
         if (!empty($c['share_openai_credentials'])) {
             $payload['openai_credentials'] = ['api_key' => $c['openai_api_key'], 'project_id' => $c['openai_project_id']];
         }
@@ -151,7 +151,10 @@ class IaagentService
     }
     public static function instructions(array $c)
     {
-        $out = $c['instructions'] . "\nLanguage required for every spoken response: " . $c['language'] . ". Never invent completed actions or external data.";
+        $languageRule = $c['language'] === 'pt-BR'
+            ? 'Fale exclusivamente em português brasileiro durante toda a conversa. Não use espanhol nem mude de idioma, mesmo se o paciente falar em outro idioma.'
+            : 'Language required for every spoken response: ' . $c['language'] . '.';
+        $out = $c['instructions'] . "\n" . $languageRule . ' Never invent completed actions or external data.';
         if (!empty($c['external_backend'])) $out .= "\nBackend context: " . json_encode($c['settings_json'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (!empty($c['greeting'])) $out .= "\nStart the call with this greeting: " . $c['greeting'];
         return $out;
@@ -165,14 +168,19 @@ class IaagentService
     {
         $instructions = self::instructions($c);
         $tools = self::tools($c);
-        if ($c['api'] === 'live') return ['session' => [
-            'input' => [['type' => 'message', 'role' => 'developer', 'content' => [['type' => 'input_text', 'text' => 'Greet the caller immediately in ' . $c['language'] . ': ' . $c['greeting'] . '. Then pause and listen.']]]],
+        if ($c['api'] === 'live') {
+            $greetingPrompt = $c['language'] === 'pt-BR'
+                ? 'Speak exclusively in Brazilian Portuguese (Português do Brasil) for the entire conversation. Do not speak Spanish. Say exactly this greeting: ' . $c['greeting'] . '. Then pause and listen.'
+                : 'Greet the caller immediately in ' . $c['language'] . ': ' . $c['greeting'] . '. Then pause and listen.';
+            return ['session' => [
+            'input' => [['type' => 'message', 'role' => 'developer', 'content' => [['type' => 'input_text', 'text' => $greetingPrompt]]]],
             'type' => 'live',
             'model' => $c['model'],
             'instructions' => $instructions . "\nDelegate scheduling, data lookup and ending the call to the backend. Do not claim success until the backend confirms it.",
             'audio' => ['output' => ['voice' => $c['voice']]],
             'delegation' => ['type' => 'responses', 'responses' => ['model' => $c['backend_model'] ?? 'gpt-4.1-mini', 'instructions' => $instructions . "\nYou are the backend. Use the registered tools to perform tasks. Never invent results.", 'tools' => $tools, 'parallel_tool_calls' => false]],
         ]];
+        }
         return ['type' => 'realtime', 'model' => $c['model'], 'instructions' => $instructions, 'audio' => ['input' => ['turn_detection' => ['type' => 'server_vad', 'create_response' => true, 'interrupt_response' => true]], 'output' => ['voice' => $c['voice']]], 'tools' => $tools];
     }
     public static function websocketPath($id, $api)
@@ -183,6 +191,6 @@ class IaagentService
     {
         if (!is_array($args)) return ['error' => 'Invalid arguments'];
         if (empty($c['external_backend'])) return ['error' => 'External backend is required'];
-        return self::backend($c, 'tool.execute', ['call_id' => $c['_call_id'], 'agent_id' => $c['id'], 'tool_name' => $name, 'arguments' => $args]);
+        return self::backend($c, 'tool.execute', ['call_id' => $c['_call_id'], 'agent_id' => $c['id'], 'language' => $c['language'], 'tool_name' => $name, 'arguments' => $args]);
     }
 }

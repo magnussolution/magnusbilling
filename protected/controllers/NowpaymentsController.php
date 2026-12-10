@@ -9,7 +9,9 @@
  * the administrator (id_user=1). Legacy callbacks without id_method require
  * one method per owner. Disabled methods can still finish pending invoices.
  * Requires InnoDB, cURL, public HTTPS and the nowpayments CSRF exception.
- * Uses base_currency and deducts provider costs plus pkg_method_pay.fee (%).
+ * Credits actual receipts in finished/partially_paid states, converted to
+ * base_currency minus provider costs and pkg_method_pay.fee (%). A ledger
+ * records cumulative credit so later callbacks apply only the difference.
  * Keep refill descriptions unchanged because they prevent duplicate credits.
  */
 class NowpaymentsController extends Controller
@@ -66,7 +68,8 @@ class NowpaymentsController extends Controller
             'price_currency' => $currency,
             'is_fee_paid_by_user' => false,
             'order_id' => $order,
-            'ipn_callback_url' => $this->callbackUrl($method),
+            'order_description' => (string) $user->username,
+            'ipn_callback_url' => $this->callbackUrl($method, $user),
         ]);
         $url = isset($invoice['invoice_url']) ? $invoice['invoice_url'] : '';
         $parts = parse_url($url);
@@ -124,7 +127,7 @@ class NowpaymentsController extends Controller
             $this->invalid(403);
         }
         $this->diagnostic('signature_verified');
-        if (!isset($body['payment_status']) || $body['payment_status'] !== 'finished') {
+        if (!isset($body['payment_status']) || !in_array($body['payment_status'], ['finished', 'partially_paid'], true)) {
             $this->diagnostic('payment_not_finished', $this->paymentDetails($body));
             $this->ack();
         }
@@ -142,71 +145,124 @@ class NowpaymentsController extends Controller
             (int) $match[1] !== (int) $method->id ||
             !isset($payment['payment_status'], $payment['payment_id'], $payment['price_currency'], $payment['price_amount']) ||
             (string) $payment['payment_id'] !== (string) $body['payment_id'] ||
-            $payment['payment_status'] !== 'finished' ||
+            !in_array($payment['payment_status'], ['finished', 'partially_paid'], true) ||
             strtolower($payment['price_currency']) !== $match[4] ||
             $this->paymentCurrency() !== $match[4] ||
             !is_numeric($payment['price_amount']) || abs((float) $payment['price_amount'] - (float) $match[3]) > 0.000001 ||
             (float) $match[3] <= 0) {
             $this->invalid();
         }
+        $this->applyPaymentCredit($method, $payment, $match, $order);
+        $this->ack();
+    }
+
+    protected function applyPaymentCredit($method, $payment, $match, $order)
+    {
         $db = Yii::app()->db;
         $transaction = $db->beginTransaction();
+        $refill = null;
         try {
-            // Serialize callbacks for this beneficiary, including multiple payments on one invoice.
-            $locked = $db->createCommand('SELECT id FROM pkg_user WHERE id = :id FOR UPDATE')->queryScalar([':id' => $match[2]]);
+            $sql = 'SELECT id FROM pkg_user WHERE id = :id';
+            if ($db->driverName === 'mysql') { $sql .= ' FOR UPDATE'; }
+            $locked = $db->createCommand($sql)->queryScalar([':id' => $match[2]]);
             $user = User::model()->findByPk((int) $match[2]);
             if (!$locked || !$user || !$this->ownsMethod($method, $user)) {
                 throw new Exception('Invalid NOWPayments beneficiary');
             }
+            $where = 'id_method = :method AND order_hash = :order';
+            $params = [':method' => (int) $method->id, ':order' => hash('sha256', $order)];
+            $record = $db->createCommand()->select('*')->from('pkg_nowpayments_credit')->where($where, $params)->queryRow();
             $description = 'NOWPayments: ' . $order;
-            if (!Refill::model()->exists('id_user = :user AND description LIKE :description', [':user' => $user->id, ':description' => $description . '%'])) {
-                $breakdown = $this->creditBreakdown($payment, $method, (float) $match[3]);
-                $this->diagnostic('credit_calculated', $breakdown);
+            if (!$record && Refill::model()->exists('id_user = :user AND description LIKE :description', [':user' => $user->id, ':description' => $description . '%'])) {
+                // Historical credits used different rules. Never silently revalue an existing balance.
+                $transaction->commit();
+                $this->diagnostic('legacy_credit_preserved', ['user_id' => $user->id, 'order_sha256' => $params[':order']]);
+                return;
+            }
+            if ($record && ((string) $record['payment_id'] !== (string) $payment['payment_id'] ||
+                (int) $record['id_user'] !== (int) $user->id || $record['pay_currency'] !== strtolower($payment['pay_currency'] ?? ''))) {
+                $transaction->commit();
+                $this->diagnostic('payment_binding_requires_review', ['payment_id' => (string) $payment['payment_id'], 'order_sha256' => $params[':order']]);
+                return;
+            }
+            $breakdown = $this->creditBreakdown($payment, $method, (float) $match[3], $record ?: null);
+            $delta = round($breakdown['credit'] - ($record ? (float) $record['credited_amount'] : 0), 4);
+            $this->diagnostic('credit_calculated', $breakdown + ['previous_credit' => $record ? (float) $record['credited_amount'] : 0, 'credit_delta' => $delta]);
+            if (!$record || $delta != 0) {
                 $refill = new Refill;
                 $refill->id_user = $user->id;
-                $refill->credit = $breakdown['credit'];
+                $refill->credit = $delta;
                 $refill->payment = 1;
-                $refill->description = $description;
-                $user->credit += $refill->credit;
+                $refill->description = $description . ';payment_id=' . $payment['payment_id'];
+                $user->credit += $delta;
                 if (!$refill->save() || !$user->save()) {
                     throw new Exception('Unable to persist NOWPayments credit');
                 }
-                $credited = true;
+            }
+            $values = ['payment_status' => $payment['payment_status'], 'actually_paid' => (string) $payment['actually_paid'],
+                'provider_fee' => number_format($breakdown['provider_fee'], 12, '.', ''),
+                'credited_amount' => number_format($breakdown['credit'], 4, '.', ''), 'updated_at' => date('Y-m-d H:i:s')];
+            if ($record) {
+                $db->createCommand()->update('pkg_nowpayments_credit', $values, $where, $params);
+            } else {
+                $db->createCommand()->insert('pkg_nowpayments_credit', $values + ['id_method' => (int) $method->id,
+                    'order_hash' => $params[':order'], 'payment_id' => (string) $payment['payment_id'], 'id_user' => (int) $user->id,
+                    'pay_currency' => strtolower($payment['pay_currency']), 'currency' => $breakdown['currency'],
+                    'exchange_rate' => number_format($breakdown['exchange_rate'], 24, '.', ''),
+                    'fee_percent' => number_format($breakdown['additional_fee_percent'], 2, '.', '')]);
             }
             $transaction->commit();
-            $this->diagnostic(isset($credited) ? 'credit_committed' : 'duplicate_skipped', [
-                'user_id' => (int) $user->id,
-                'gross_amount' => (float) $match[3],
-                'credit' => isset($credited) ? $refill->credit : null,
-                'refill_id' => isset($credited) ? $refill->id : null,
-                'order_sha256' => hash('sha256', $order),
-            ]);
+            $this->diagnostic($refill ? 'credit_committed' : 'duplicate_skipped', ['user_id' => $user->id,
+                'invoice_amount' => (float) $match[3], 'gross_amount' => $breakdown['gross_amount'],
+                'credit' => $delta, 'credited_total' => $breakdown['credit'], 'payment_status' => $payment['payment_status'],
+                'refill_id' => $refill ? $refill->id : null, 'order_sha256' => $params[':order']]);
         } catch (Exception $e) {
-            if ($transaction->active) {
-                $transaction->rollback();
-            }
+            if ($transaction->active) { $transaction->rollback(); }
             Yii::log('NOWPayments credit failed: ' . $e->getMessage(), 'error');
             $this->invalid(500);
         }
-        if (isset($credited)) {
-            // The payment is already committed; ancillary failures must not credit it again.
+        if ($refill) {
             try {
-                $mail = new Mail(Mail::$TYPE_REFILL, $user->id);
-                $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
-                $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $refill->credit);
-                $mail->replaceInEmail(Mail::$DESCRIPTION, $description);
-                $mail->send();
-                ServicesProcess::checkIfServiceToPayAfterRefill($user->id);
-            } catch (Exception $e) {
-                Yii::log('NOWPayments post-credit processing failed', 'error');
+                $this->sendRefillMail($user, $refill, $payment, $breakdown, $order);
+            } catch (Exception $e) { Yii::log('NOWPayments refill email failed', 'error'); }
+            try {
+                $this->sendPaymentNotification($method, $user, $refill, $payment, $breakdown, $order);
+            } catch (Exception $e) { Yii::log('NOWPayments payment notification email failed', 'error'); }
+            if ($refill->credit > 0) {
+                try { ServicesProcess::checkIfServiceToPayAfterRefill($user->id); }
+                catch (Exception $e) { Yii::log('NOWPayments service processing failed', 'error'); }
             }
         }
-        $this->ack();
     }
 
-    protected function creditBreakdown($payment, $method, $gross)
+    protected function sendRefillMail($user, $refill, $payment, $breakdown, $order)
     {
-        $percent = $method->fee;
+        $this->createRefillMail($user, $refill, $payment, $breakdown, $order)->send();
+    }
+
+    protected function sendPaymentNotification($method, $user, $refill, $payment, $breakdown, $order)
+    {
+        $email = trim((string) ($method->notification_email ?? ''));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { return; }
+        $mail = $this->createRefillMail($user, $refill, $payment, $breakdown, $order);
+        $mail->setToEmail($email);
+        $mail->setToEmail2('');
+        NowpaymentsReceipt::attach($mail, $user, $refill, $payment, $breakdown, $order);
+        $mail->send();
+    }
+
+    protected function createRefillMail($user, $refill, $payment, $breakdown, $order)
+    {
+        $mail = new Mail(Mail::$TYPE_REFILL, $user->id);
+        $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
+        $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $refill->credit);
+        $mail->replaceInEmail(Mail::$DESCRIPTION, $refill->description);
+        return $mail;
+    }
+
+    protected function creditBreakdown($payment, $method, $invoiceAmount, $snapshot = null)
+    {
+        $percent = $snapshot ? $snapshot['fee_percent'] : $method->fee;
         if (!is_numeric($percent) || !is_finite((float) $percent) || $percent < 0 || $percent > 100) {
             $this->diagnostic('fee_invalid', ['method_id' => (int) $method->id]);
             $this->invalid(502);
@@ -219,7 +275,13 @@ class NowpaymentsController extends Controller
             $this->invalid(502);
         }
         // Use this payment's quote, never assume that one USDT equals one USD.
-        $rate = $gross / (float) $payAmount;
+        $rate = $snapshot ? (float) $snapshot['exchange_rate'] : $invoiceAmount / (float) $payAmount;
+        $actuallyPaid = $payment['actually_paid'] ?? null;
+        if (!is_numeric($actuallyPaid) || !is_finite((float) $actuallyPaid) || $actuallyPaid <= 0 || !is_finite($rate) || $rate <= 0) {
+            $this->diagnostic('actual_payment_missing', $this->paymentDetails($payment));
+            $this->invalid(502);
+        }
+        $gross = (float) $actuallyPaid * $rate;
         $providerFee = null;
         $feeSource = null;
         if (isset($payment['fee']) && is_array($payment['fee'])) {
@@ -239,7 +301,8 @@ class NowpaymentsController extends Controller
                 $feeSource = 'provider_fee_fields';
             }
         }
-        if ($providerFee === null && isset($payment['actually_paid'], $payment['outcome_amount'], $payment['outcome_currency']) &&
+        // A same-asset payout is authoritative for the actual amount received after provider costs.
+        if (isset($payment['actually_paid'], $payment['outcome_amount'], $payment['outcome_currency']) &&
             strtolower($payment['outcome_currency']) === $payCurrency &&
             is_numeric($payment['actually_paid']) && is_finite((float) $payment['actually_paid']) && $payment['actually_paid'] > 0 &&
             is_numeric($payment['outcome_amount']) && is_finite((float) $payment['outcome_amount']) && $payment['outcome_amount'] >= 0 &&
@@ -252,12 +315,12 @@ class NowpaymentsController extends Controller
             $this->invalid(502);
         }
         $additionalFee = $gross * (float) $percent / 100;
-        $credit = round($gross - $providerFee - $additionalFee, 4);
-        if (!is_finite($credit) || $credit <= 0 || $credit > $gross) {
+        $credit = max(0, round($gross - $providerFee - $additionalFee, 4));
+        if (!is_finite($credit) || $credit > $gross + 0.00005) {
             $this->diagnostic('net_credit_invalid', ['gross' => $gross, 'provider_fee' => $providerFee, 'additional_fee' => $additionalFee]);
             $this->invalid(502);
         }
-        return ['gross_amount' => $gross, 'currency' => $priceCurrency, 'provider_fee' => $providerFee,
+        return ['invoice_amount' => $invoiceAmount, 'actually_paid' => (float) $actuallyPaid, 'exchange_rate' => $rate, 'gross_amount' => $gross, 'currency' => $priceCurrency, 'provider_fee' => $providerFee,
             'provider_fee_source' => $feeSource, 'additional_fee_percent' => (float) $percent,
             'additional_fee' => $additionalFee, 'credit' => $credit];
     }
@@ -275,7 +338,7 @@ class NowpaymentsController extends Controller
         return (int) $method->id_user === (int) $user->id_user;
     }
 
-    protected function callbackUrl($method)
+    protected function callbackUrl($method, $user = null)
     {
         $params = ['id_method' => (int) $method->id];
         if ((int) $method->id_user !== 1) {
@@ -285,6 +348,13 @@ class NowpaymentsController extends Controller
                 $this->invalid();
             }
             $params['agent'] = $owner->username;
+        }
+        if ($user !== null) {
+            if (!$this->ownsMethod($method, $user)) {
+                $this->invalid();
+            }
+            // Informational only. IPN credit always uses the beneficiary in the signed order.
+            $params['username'] = (string) $user->username;
         }
         return $this->createAbsoluteUrl('nowpayments/ipn', $params);
     }

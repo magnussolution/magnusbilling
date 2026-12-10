@@ -321,6 +321,17 @@ class Mail
         $this->to_email = $to_email;
     }
 
+    public function setToEmail2($to_email2)
+    {
+        $this->to_email2 = $to_email2;
+    }
+
+    /** Select the SMTP account without changing the message recipients. */
+    public function setSmtpUser($id_user)
+    {
+        $this->id_agent = (int) $id_user;
+    }
+
     public function setFromName($from_name)
     {
         $this->from_name = $from_name;

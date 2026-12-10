@@ -24,6 +24,13 @@ Ext.define('MBilling.view.smtps.Form', {
     initComponent: function() {
         var me = this;
         me.items = [{
+            xtype: 'userlookup',
+            ownerForm: me,
+            name: 'id_user',
+            fieldLabel: t('Username'),
+            hidden: !App.user.isAdmin,
+            allowBlank: !App.user.isAdmin
+        }, {
             name: 'host',
             fieldLabel: t('Host'),
             hidden: App.user.isClient

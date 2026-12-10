@@ -52,7 +52,7 @@ Ext.define('MBilling.model.MethodPay', {
         type: 'string'
     }, {
         name: 'fee',
-        type: 'int'
+        type: 'float'
     }, {
         name: 'P2P_CustomerSiteID',
         type: 'string'
@@ -70,6 +70,9 @@ Ext.define('MBilling.model.MethodPay', {
         type: 'string'
     }, {
         name: 'client_id',
+        type: 'string'
+    }, {
+        name: 'notification_email',
         type: 'string'
     }, {
         name: 'client_secret',

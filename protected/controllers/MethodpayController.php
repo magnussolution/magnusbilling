@@ -44,6 +44,7 @@ class MethodpayController extends Controller
         'client_id',
         'client_secret',
         'stripe_webhook_secret',
+        'notification_email',
         'SLAppToken',
         'SLAccessToken',
         'SLSecret',

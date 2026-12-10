@@ -1865,6 +1865,7 @@ CREATE TABLE `pkg_method_pay` (
   `client_id` varchar(500) DEFAULT NULL,
   `client_secret` varchar(500) DEFAULT NULL,
   `stripe_webhook_secret` varchar(500) DEFAULT NULL,
+  `notification_email` varchar(254) DEFAULT NULL,
   `SLAppToken` varchar(50) DEFAULT NULL,
   `SLAccessToken` varchar(50) DEFAULT NULL,
   `SLSecret` varchar(50) DEFAULT NULL,
@@ -1886,9 +1887,33 @@ CREATE TABLE `pkg_method_pay` (
 LOCK TABLES `pkg_method_pay` WRITE;
 /*!40000 ALTER TABLE `pkg_method_pay` DISABLE KEYS */;
 INSERT INTO `pkg_method_pay` (`id`, `id_user`, `payment_method`, `show_name`, `country`, `active`, `active_agent`, `obs`, `url`, `username`, `pagseguro_TOKEN`, `fee`, `boleto_convenio`, `boleto_banco`, `boleto_agencia`, `boleto_conta_corrente`, `boleto_inicio_nosso_numeroa`, `boleto_carteira`, `boleto_taxa`, `boleto_instrucoes`, `boleto_nome_emp`, `boleto_end_emp`, `boleto_cidade_emp`, `boleto_estado_emp`, `boleto_cpf_emp`, `P2P_CustomerSiteID`, `P2P_KeyID`, `P2P_Passphrase`, `P2P_RecipientKeyID`, `P2P_tax_amount`, `client_id`, `client_secret`, `SLAppToken`, `SLAccessToken`, `SLSecret`, `SLIdProduto`, `SLvalidationtoken`, `min`, `max`, `showFields`) VALUES (1,1,'Pagseguro','Pagseguro','Brasil',0,0,'','','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN'),(3,1,'Moip','Moip','Brasil',0,0,'','https://www.moip.com.br/PagamentoMoIP.do','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,id_user,show_name,country,active,min,max,username,url'),(4,1,'Paypal','Paypal','Global',0,0,'','https://www.paypal.com/cgi-bin/webscr','your@paypal.email','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,1,500,'payment_method,show_name,id_user,country,active,min,max,username,url,fee'),(5,1,'CuentaDigital','PagoFacil o Rapipago','Argentina',0,0,'','http://www.cuentadigital.com/api.php','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,url'),(6,1,'DineroMail','Tarjeta de crédito, DineroMail','Brasil',0,0,'','https://argentina.dineromail.com/Shop/Shop_Ingreso.asp','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,min,max,username,url'),(7,1,'PlacetoPay','PlacetoPay','Brasil',0,0,'','','','',0,'','','','','','','','','','','','','','','','','','',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,P2P_CustomerSiteID,P2P_KeyID,P2P_Passphrase,P2P_RecipientKeyID,P2P_tax_amount'),(8,1,'EFI','EFI','Brasil',0,0,'','','','',0,'','','','','','','','','','','','','','','','','','','','',NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,client_id,client_secret'),(9,1,'Pagseguro','Pagseguro','Brasil',0,0,'','','','',0,'','Banco do Brasil','','','','','','','','','','','','','','','','','','','','','',0,'',10,500,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN'),(10,1,'MercadoPago','MercadoPago','Brasil',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,20,500,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN'),(11,1,'paghiper','Boleto Bancario  paghiper','Brasil',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN'),(12,1,'MercadoPago','MercadoPago','Brasil',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN'),(13,1,'molpay','MoPay','Global',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,pagseguro_TOKEN,P2P_RecipientKeyID'),(14,1,'Sagepay','sagepay','Global',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,P2P_KeyID,client_id'),(15,1,'Stripe','Stripe','Global',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,client_id,client_secret,stripe_webhook_secret'),(16,1,'Elavon','Elavon','Global',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,client_id,client_secret'),(17,1,'cryptocurrency','BITCOIN','Global',1,0,NULL,'','BTC(BTC)=>','',0,'','','','','','','','','','','','','','','','','','0','','',NULL,NULL,NULL,NULL,NULL,10,500,'payment_method,show_name,id_user,country,active,min,max,username,client_id,client_secret'),(18,1,'Custom','Custom Method','Global',0,0,NULL,'','','',0,'','','','','','','','','','','','','','','','','','0',NULL,NULL,NULL,NULL,NULL,NULL,NULL,10,10,'payment_method,show_name,id_user,country,active,min,max,min,max,username,url');
-INSERT INTO `pkg_method_pay` (`id_user`, `payment_method`, `show_name`, `country`, `active`, `active_agent`, `url`, `username`, `pagseguro_TOKEN`, `fee`, `client_id`, `client_secret`, `min`, `max`, `showFields`) VALUES (1, 'nowpayments', 'Now Payments', 'Global', 0, 0, '', '', '', 0, NULL, NULL, 10, 20, 'payment_method,show_name,id_user,country,active,min,max,client_id,client_secret,fee');
+INSERT INTO `pkg_method_pay` (`id_user`, `payment_method`, `show_name`, `country`, `active`, `active_agent`, `url`, `username`, `pagseguro_TOKEN`, `fee`, `client_id`, `client_secret`, `min`, `max`, `showFields`) VALUES (1, 'nowpayments', 'Now Payments', 'Global', 0, 0, '', '', '', 0, NULL, NULL, 10, 20, 'payment_method,show_name,id_user,country,active,min,max,client_id,client_secret,fee,notification_email');
 /*!40000 ALTER TABLE `pkg_method_pay` ENABLE KEYS */;
 UNLOCK TABLES;
+
+--
+-- Table structure for table `pkg_nowpayments_credit`
+--
+
+DROP TABLE IF EXISTS `pkg_nowpayments_credit`;
+CREATE TABLE IF NOT EXISTS `pkg_nowpayments_credit` (
+  `id_method` INT NOT NULL,
+  `order_hash` CHAR(64) NOT NULL,
+  `payment_id` VARCHAR(64) NOT NULL,
+  `id_user` INT NOT NULL,
+  `currency` CHAR(3) NOT NULL,
+  `pay_currency` VARCHAR(32) NOT NULL,
+  `exchange_rate` DECIMAL(50,24) NOT NULL,
+  `fee_percent` DECIMAL(5,2) NOT NULL,
+  `actually_paid` DECIMAL(50,24) NOT NULL,
+  `provider_fee` DECIMAL(30,12) NOT NULL,
+  `credited_amount` DECIMAL(24,8) NOT NULL,
+  `payment_status` VARCHAR(32) NOT NULL,
+  `updated_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id_method`, `order_hash`),
+  UNIQUE KEY `nowpayments_method_payment` (`id_method`, `payment_id`),
+  KEY `nowpayments_credit_user` (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
 
 --
 -- Table structure for table `pkg_module`
