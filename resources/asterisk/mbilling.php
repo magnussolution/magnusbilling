@@ -320,7 +320,7 @@ if ($MAGNUS->mode == 'standard') {
                 }
             }
 
-            if ($agi->request['agi_calleridname'] !== 'unknown' && ! empty($agi->request['agi_calleridname'])) {
+            if (! empty($agi->request['agi_calleridname']) && $agi->request['agi_calleridname'] !== 'unknown') {
                 $agi->set_variable("CALLERID(name)", $agi->request['agi_calleridname']);
             }
 

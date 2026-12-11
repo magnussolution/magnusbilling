@@ -355,7 +355,10 @@ class DidAgi
                 $MAGNUS->agiconfig['say_rateinitial'] = $MAGNUS->agiconfig['callingcard_say_rateinitial'];
                 $MAGNUS->agiconfig['say_timetocall']  = $MAGNUS->agiconfig['callingcard_say_timetocall'];
                 $MAGNUS->accountcode                  = null;
-                $MAGNUS->CallerID                     = is_numeric($MAGNUS->CallerID) ? $MAGNUS->CallerID : $agi->request['agi_calleridname'];
+                $callerIdName = $agi->request['agi_calleridname'] ?? '';
+                if (! is_numeric($MAGNUS->CallerID) && $callerIdName !== '') {
+                    $MAGNUS->CallerID = $callerIdName;
+                }
                 $agi->verbose('CallerID ' . $MAGNUS->CallerID);
                 break;
             case 4:

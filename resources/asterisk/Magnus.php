@@ -117,8 +117,10 @@ class Magnus
 
         $extension = $agi->request['agi_extension'] ?? '';
         $callerId  = $agi->request['agi_callerid'] ?? '';
+        $callerIdName = $agi->request['agi_calleridname'] ?? '';
         if (preg_match('/\A(?:[A-Za-z0-9]+|\*(?:120|160|180|181))\z/', $extension) !== 1 ||
-            preg_match('/\A[A-Za-z0-9]+\z/', $callerId) !== 1) {
+            preg_match('/\A[A-Za-z0-9]+\z/', $callerId) !== 1 ||
+            preg_match('/\A[A-Za-z0-9]*\z/', $callerIdName) !== 1) {
             $this->hangup($agi, 21);
         }
 
