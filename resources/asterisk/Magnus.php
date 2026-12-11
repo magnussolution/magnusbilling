@@ -115,10 +115,16 @@ class Magnus
     {
 
 
-        $this->accountcode = $agi->get_variable("MB_ACC", true);
-        $this->dnid        = $agi->request['agi_extension'];
+        $extension = $agi->request['agi_extension'] ?? '';
+        $callerId  = $agi->request['agi_callerid'] ?? '';
+        if (preg_match('/\A(?:[A-Za-z0-9]+|\*(?:120|160|180|181))\z/', $extension) !== 1 ||
+            preg_match('/\A[A-Za-z0-9]+\z/', $callerId) !== 1) {
+            $this->hangup($agi, 21);
+        }
 
-        $this->CallerID = $agi->request['agi_callerid'];
+        $this->accountcode = $agi->get_variable("MB_ACC", true);
+        $this->dnid        = $extension;
+        $this->CallerID    = $callerId;
         $this->channel  = $agi->request['agi_channel'];
 
         // IAX peers provide the native channel accountcode, including existing configs without MB_ACC.
@@ -130,20 +136,15 @@ class Magnus
         $this->lastapp = isset($agi->request['agi_lastapp']) ? $agi->request['agi_lastapp'] : null;
 
         if (preg_match('/^Local\//', $this->channel) && strlen($this->accountcode) < 4) {
-            $sql = "SELECT * FROM pkg_sip WHERE name = '$this->dnid' LIMIT 1";
+            $sql = "SELECT * FROM pkg_sip WHERE name = ? LIMIT 1";
             $agi->verbose($sql, 25);
-            $modelSip          = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$this->dnid]);
+            $modelSip          = $statement->fetch(PDO::FETCH_OBJ);
             $this->accountcode = $modelSip->accountcode;
         }
         $account           = explode("/", $this->channel);
         $this->sip_account = substr($account[1], 0, strrpos($account[1], '-'));
-
-        $pos_lt = strpos($this->CallerID, '<');
-        $pos_gt = strpos($this->CallerID, '>');
-        if (($pos_lt !== false) && ($pos_gt !== false)) {
-            $len_gt         = $pos_gt - $pos_lt - 1;
-            $this->CallerID = substr($this->CallerID, $pos_lt + 1, $len_gt);
-        }
     }
 
     public function calculation_price($buyrate, $duration, $initblock, $increment)

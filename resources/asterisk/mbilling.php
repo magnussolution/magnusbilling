@@ -207,9 +207,11 @@ if ($agi->get_variable("CIDCALLBACK", true)) {
 
 if ($agi->get_variable("MEMBERNAME", true) || $agi->get_variable("QUEUEPOSITION", true)) {
 
-    $sql = "SELECT * FROM pkg_sip WHERE name = '$MAGNUS->dnid' OR (alias = '$MAGNUS->dnid' AND accountcode = (SELECT accountcode FROM pkg_sip WHERE name = '" . substr($agi->get_variable("MEMBERNAME", true), 4) . "') ) LIMIT 1";
+    $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = (SELECT accountcode FROM pkg_sip WHERE name = ?)) LIMIT 1";
     $agi->verbose($sql, 25);
-    $MAGNUS->modelSip = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+    $statement = $agi->prepare($sql);
+    $statement->execute([$MAGNUS->dnid, $MAGNUS->dnid, substr($agi->get_variable("MEMBERNAME", true), 4)]);
+    $MAGNUS->modelSip = $statement->fetch(PDO::FETCH_OBJ);
     if (isset($MAGNUS->modelSip->id) && strlen($MAGNUS->modelSip->name) > 3) {
 
         if ($MAGNUS->dnid == $MAGNUS->modelSip->alias) {
@@ -298,9 +300,11 @@ if ($MAGNUS->mode == 'standard') {
             $agi->verbose(25, "Get account code from trasnfered DID");
             $MAGNUS->accountcode = $agi->get_variable("DIDACCOUNTCODE", true);
         }
-        $sql = "SELECT * FROM pkg_sip WHERE name = '$MAGNUS->dnid' OR (alias = '$MAGNUS->dnid' AND accountcode = '$MAGNUS->accountcode') LIMIT 1";
+        $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = ?) LIMIT 1";
         $agi->verbose($sql, 25);
-        $MAGNUS->modelSip = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$MAGNUS->dnid, $MAGNUS->dnid, $MAGNUS->accountcode]);
+        $MAGNUS->modelSip = $statement->fetch(PDO::FETCH_OBJ);
 
         if (isset($MAGNUS->modelSip->id) && strlen($MAGNUS->modelSip->name) > 3) {
 
@@ -331,9 +335,11 @@ if ($MAGNUS->mode == 'standard') {
             if ($MAGNUS->config['global']['use_sip_to_iax'] == 1) {
                 require_once 'IaxCallAgi.php';
 
-                $sql = "SELECT * FROM pkg_iax WHERE name = '$MAGNUS->dnid'  LIMIT 1";
+                $sql = "SELECT * FROM pkg_iax WHERE name = ? LIMIT 1";
                 $agi->verbose($sql, 25);
-                $modeIax = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+                $statement = $agi->prepare($sql);
+                $statement->execute([$MAGNUS->dnid]);
+                $modeIax = $statement->fetch(PDO::FETCH_OBJ);
                 if (isset($modeIax->id) && strlen($modeIax->name) > 3) {
                     $MAGNUS->destination = $MAGNUS->dnid = $modeIax->name;
                     $MAGNUS->mode        = 'call-iax';

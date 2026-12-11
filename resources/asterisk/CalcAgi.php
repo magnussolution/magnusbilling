@@ -577,9 +577,11 @@ class CalcAgi
         $old_destination = $destination;
 
         //check if the callerid used is a DID and the DID have a specific trunk on description
-        $sql = "SELECT * FROM pkg_did WHERE did = '" . $MAGNUS->CallerID . "' AND description != ''";
+        $sql = "SELECT * FROM pkg_did WHERE did = ? AND description != ''";
         $agi->verbose($sql, 25);
-        $modelDID = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$MAGNUS->CallerID]);
+        $modelDID = $statement->fetch(PDO::FETCH_OBJ);
         if (isset($modelDID->id)) {
             $sql = "SELECT id, id AS id_trunk FROM pkg_trunk WHERE trunkcode = '" . $modelDID->description . "'";
             $agi->verbose($sql, 25);
@@ -588,9 +590,11 @@ class CalcAgi
 
 
         //check if the callerid used is a callerid and the callerid have a specific trunk on description
-        $sql = "SELECT * FROM pkg_callerid WHERE cid = '" . $MAGNUS->CallerID . "' AND description != ''";
+        $sql = "SELECT * FROM pkg_callerid WHERE cid = ? AND description != ''";
         $agi->verbose($sql, 25);
-        $modelCALLERID = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$MAGNUS->CallerID]);
+        $modelCALLERID = $statement->fetch(PDO::FETCH_OBJ);
         if (isset($modelCALLERID->id)) {
             $sql = "SELECT id, id AS id_trunk FROM pkg_trunk WHERE trunkcode = '" . $modelCALLERID->description . "'";
             $agi->verbose($sql, 25);

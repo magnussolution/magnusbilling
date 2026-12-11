@@ -67,9 +67,11 @@ class DidAgi
         $agi->verboseEvent('DID', 'DID_LOOKUP', 'Checking whether the destination is an active DID.', 4, [
             'did' => $mydnid,
         ]);
-        $sql = "SELECT * FROM pkg_did WHERE did = '$mydnid' AND activated = 1 LIMIT 1";
+        $sql = "SELECT * FROM pkg_did WHERE did = ? AND activated = 1 LIMIT 1";
         $agi->verbose($sql, 25);
-        $this->modelDid = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$mydnid]);
+        $this->modelDid = $statement->fetch(PDO::FETCH_OBJ);
         if (isset($this->modelDid->id)) {
             $agi->verboseEvent('DID', 'DID_FOUND', 'An active DID was found.', 3, [
                 'did' => $this->modelDid->did,
@@ -247,9 +249,11 @@ class DidAgi
         //if DID option charge of was = 0 only allow call from existent callerid
         if ($this->modelDid->charge_of == 0) {
 
-            $sql = "SELECT * FROM pkg_callerid WHERE cid = '$MAGNUS->CallerID'  AND activated = 1 LIMIT 1";
+            $sql = "SELECT * FROM pkg_callerid WHERE cid = ? AND activated = 1 LIMIT 1";
             $agi->verbose($sql, 25);
-            $modelCallerId = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$MAGNUS->CallerID]);
+            $modelCallerId = $statement->fetch(PDO::FETCH_OBJ);
             if (isset($modelCallerId->id)) {
                 $agi->verbose('found callerid, new user = ' . $MAGNUS->modelUser->username . ' ' . $this->sell_price);
                 $CalcAgi->did_charge_of_id_user     = $modelCallerId->id_user;
