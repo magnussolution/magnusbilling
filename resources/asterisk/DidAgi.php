@@ -275,7 +275,8 @@ class DidAgi
             $agi->execute("SET", "CALLERID(name)=" . $this->modelDid->callerid . "");
         }
 
-        $MAGNUS->accountcode = $MAGNUS->username = $MAGNUS->modelUser->username;
+        $MAGNUS->setAccountcode($agi, $MAGNUS->modelUser->username);
+        $MAGNUS->username = $MAGNUS->accountcode;
 
         $this->voip_call = $this->modelDestination[0]['voip_call'];
         $this->checkBlockCallerID($agi, $MAGNUS);
@@ -529,7 +530,8 @@ class DidAgi
             ]);
 
             $MAGNUS->agiconfig['cid_enable'] = 0;
-            $MAGNUS->accountcode             = $MAGNUS->username             = $MAGNUS->modelUser->username;
+            $MAGNUS->setAccountcode($agi, $MAGNUS->modelUser->username);
+            $MAGNUS->username = $MAGNUS->accountcode;
             $MAGNUS->id_plan                 = $MAGNUS->modelUser->id_plan;
 
             $msg = "[Magnus] DID call friend: FOLLOWME=$callcount (username:" . $MAGNUS->username . "

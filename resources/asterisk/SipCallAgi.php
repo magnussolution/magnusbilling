@@ -191,7 +191,7 @@ class SipCallAgi
             $agi->verbose($sql, 25);
             $modelUserForward    = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
             $MAGNUS->CallerID    = strlen($modelSipForward->callerid) > 3 ?  $modelSipForward->callerid : $MAGNUS->CallerID;
-            $MAGNUS->accountcode = $modelUserForward->accountcode;
+            $MAGNUS->setAccountcode($agi, $modelUserForward->accountcode ?? null);
             $agi->set_callerid($MAGNUS->CallerID);
             $agi->verbose("CALL number $optionValue");
             $didAgi = new DidAgi();

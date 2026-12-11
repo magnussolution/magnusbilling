@@ -219,7 +219,7 @@ class AuthenticateAgi
                         $agi->verbose("AUTHENTICATION BY X-AUTH-IP header (" . $agi->get_variable("X-AUTH-IP", true) . "), accountcode" . $MAGNUS->accountcode);
                     }
                 } else {
-                    $MAGNUS->accountcode = $agi->get_variable("P-Accountcode", true);
+                    $MAGNUS->setAccountcode($agi, $agi->get_variable("P-Accountcode", true));
                     $sql                 = "SELECT *, u.id id, u.id_user id_user FROM pkg_user u INNER JOIN pkg_plan p ON u.id_plan = p.id WHERE username = '$MAGNUS->accountcode' LIMIT 1";
                     $agi->verbose($sql, 25);
                     $modelUser = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
@@ -520,7 +520,7 @@ class AuthenticateAgi
         $MAGNUS->typepaid            = $model->typepaid;
         $MAGNUS->creditlimit         = $model->creditlimit;
         $MAGNUS->language            = $model->language;
-        $MAGNUS->accountcode         = $model->username;
+        $MAGNUS->setAccountcode($agi, $model->username);
         $MAGNUS->username            = $model->username;
         $MAGNUS->removeinterprefix   = $model->removeinterprefix;
         $MAGNUS->portabilidadeMobile = $model->portabilidadeMobile;

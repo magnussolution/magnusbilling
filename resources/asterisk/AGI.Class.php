@@ -234,9 +234,9 @@ class AGI extends PDO
         return $this->evaluate(rtrim("GET DATA $filename $timeout $max_digits $escape_character"));
     }
 
-    public function get_variable($variable, $get_value = false)
+    public function get_variable($variable, $get_value = false, $preserveValue = false)
     {
-        $var = $this->evaluate("GET VARIABLE $variable");
+        $var = $this->evaluate("GET VARIABLE $variable", $preserveValue);
         if (isset($get_value) && $get_value) {
             return $var['data'];
         } else {
@@ -495,7 +495,7 @@ class AGI extends PDO
         return false;
     }
 
-    public function evaluate($command)
+    public function evaluate($command, $preserveValue = false)
     {
         if ($this->debugMode) {
             if (preg_match('/^GET VARIABLE (.+)$/', trim($command), $match)) {
@@ -526,6 +526,14 @@ class AGI extends PDO
         if ($count >= 5) {
 
             return $broken;
+        }
+
+        if ($preserveValue && substr($str, 0, 3) === (string) AGIRES_OK) {
+            // Keep the content inside the AGI response delimiters for strict validation.
+            if (preg_match('/\A200 result=1 \((.*)\)\z/s', $str, $matches)) {
+                return ['code' => 200, 'result' => 1, 'data' => $matches[1]];
+            }
+            return ['code' => 200, 'result' => 0, 'data' => ''];
         }
 
         // parse result

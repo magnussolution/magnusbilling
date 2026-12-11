@@ -236,7 +236,7 @@ class QueueAgi
 
         $MAGNUS->uniqueid    = $agi->get_variable("UNIQUEID", true);
         $MAGNUS->destination = $agi->request['agi_extension'];
-        $MAGNUS->accountcode = $agi->get_variable("USERNAME", true);
+        $MAGNUS->setAccountcode($agi, $agi->get_variable("USERNAME", true));
         $id_queue            = $agi->get_variable("IDQUEUE", true);
         $callerid            = $agi->get_variable("QUEUCALLERID", true);
         $holdtime            = $agi->get_variable("QEHOLDTIME", true);

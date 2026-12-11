@@ -937,9 +937,17 @@ class CalcAgi
         $agi->verbose($sql, 25);
         $agi->exec($sql);
 
-        $sql = "SELECT id FROM pkg_servers WHERE host = '" . $agi->get_variable("SIPDOMAIN", true) . "'";
-        $agi->verbose($sql, 25);
-        $modelServers = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $sipDomain = $agi->get_variable("SIPDOMAIN", true, true);
+        $modelServers = null;
+        if (filter_var($sipDomain, FILTER_VALIDATE_IP) !== false ||
+            (preg_match('/\A[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*\z/', $sipDomain) === 1 &&
+                filter_var($sipDomain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false)) {
+            $sql = "SELECT id FROM pkg_servers WHERE host = ?";
+            $agi->verbose($sql, 25);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$sipDomain]);
+            $modelServers = $statement->fetch(PDO::FETCH_OBJ);
+        }
 
         if ($this->terminatecauseid == 1) {
 

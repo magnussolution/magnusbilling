@@ -111,6 +111,15 @@ class Magnus
         return true;
     }
 
+    public function setAccountcode($agi, $accountcode)
+    {
+        if (preg_match('/\A[A-Za-z0-9]*\z/', (string) $accountcode) !== 1) {
+            $this->hangup($agi, 21);
+        }
+
+        $this->accountcode = $accountcode;
+    }
+
     public function get_agi_request_parameter($agi)
     {
 
@@ -124,14 +133,14 @@ class Magnus
             $this->hangup($agi, 21);
         }
 
-        $this->accountcode = $agi->get_variable("MB_ACC", true);
+        $this->setAccountcode($agi, $agi->get_variable("MB_ACC", true));
         $this->dnid        = $extension;
         $this->CallerID    = $callerId;
         $this->channel  = $agi->request['agi_channel'];
 
         // IAX peers provide the native channel accountcode, including existing configs without MB_ACC.
         if (strpos($this->channel, 'IAX2/') === 0 && strlen((string) $this->accountcode) === 0) {
-            $this->accountcode = isset($agi->request['agi_accountcode']) ? $agi->request['agi_accountcode'] : '';
+            $this->setAccountcode($agi, $agi->request['agi_accountcode'] ?? '');
         }
         $this->uniqueid = $agi->request['agi_uniqueid'];
 
@@ -143,7 +152,7 @@ class Magnus
             $statement = $agi->prepare($sql);
             $statement->execute([$this->dnid]);
             $modelSip          = $statement->fetch(PDO::FETCH_OBJ);
-            $this->accountcode = $modelSip->accountcode;
+            $this->setAccountcode($agi, $modelSip->accountcode ?? null);
         }
         $account           = explode("/", $this->channel);
         $this->sip_account = substr($account[1], 0, strrpos($account[1], '-'));

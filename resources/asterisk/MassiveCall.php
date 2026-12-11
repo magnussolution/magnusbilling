@@ -33,7 +33,8 @@ class MassiveCall
         $idCampaign            = $agi->get_variable("CAMPAIGN_ID", true);
         $idRate                = $agi->get_variable("RATE_ID", true);
         $MAGNUS->id_user       = $agi->get_variable("IDUSER", true);
-        $MAGNUS->username      = $MAGNUS->accountcode      = $agi->get_variable("USERNAME", true);
+        $MAGNUS->setAccountcode($agi, $agi->get_variable("USERNAME", true));
+        $MAGNUS->username      = $MAGNUS->accountcode;
         $MAGNUS->id_agent      = $agi->get_variable("AGENT_ID", true);
         $MAGNUS->id_plan_agent = $agi->get_variable("AGENT_ID_PLAN", true);
         $MAGNUS->destination   = $destination   = $MAGNUS->dnid;

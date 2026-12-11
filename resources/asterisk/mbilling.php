@@ -278,7 +278,7 @@ if ($MAGNUS->mode == 'standard') {
         $sql                           = "SELECT * FROM pkg_user WHERE id = " . $agi->get_variable("IDUSER", true) . " LIMIT 1";
         $agi->verbose($sql, 25);
         $MAGNUS->modelUser   = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
-        $MAGNUS->accountcode = isset($MAGNUS->modelUser->username) ? $MAGNUS->modelUser->username : null;
+        $MAGNUS->setAccountcode($agi, $MAGNUS->modelUser->username ?? null);
 
         if ($agi->get_variable("SIPUSER", true)) {
             $sql = "SELECT * FROM pkg_sip WHERE name = '" . $agi->get_variable("SIPUSER", true) . "' LIMIT 1";
@@ -298,7 +298,7 @@ if ($MAGNUS->mode == 'standard') {
 
         if ($agi->get_variable("DIDACCOUNTCODE", true)) {
             $agi->verbose(25, "Get account code from trasnfered DID");
-            $MAGNUS->accountcode = $agi->get_variable("DIDACCOUNTCODE", true);
+            $MAGNUS->setAccountcode($agi, $agi->get_variable("DIDACCOUNTCODE", true));
         }
         $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = ?) LIMIT 1";
         $agi->verbose($sql, 25);
