@@ -113,4 +113,13 @@ foreach (['dynamic', '192.0.2.10'] as $host) {
     check(strpos($section, "\nnamed_pickup_group=foreign") === false, 'Group injected a separate directive');
     check(strpos($section, "\r") === false && strpos($section, "\0") === false, 'Unsafe configuration bytes survived');
 }
-echo "PASS: SIP pickup groups for new/existing accounts, regeneration, blanks, lists and configuration safety.\n";
+$mailbox = account('101', '', [
+    'voicemail' => 1, 'voicemail_password' => '1234', 'voicemail_email' => 'test@example.org',
+]);
+$mailbox->idUser->lastname = "Sil\r\nva, Jr.";
+$mailbox->idUser->firstname = "Jo\0ã\no; Luís";
+render([$mailbox]);
+check(MemoryFiles::$contents['/etc/asterisk/voicemail_magnus.conf'] ===
+    "[billing]\n101 => 1234,Silva Jr. João Luís,test@example.org\n",
+    'Voicemail display name changed the mailbox fields or line boundaries');
+echo "PASS: SIP pickup groups for new/existing accounts, regeneration, blanks, lists and voicemail configuration safety.\n";

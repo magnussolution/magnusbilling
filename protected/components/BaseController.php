@@ -1691,7 +1691,14 @@ class BaseController extends CController
         }
 
         foreach ($filter as $key => $f) {
-            $isSubSelect = false;
+            // Clients may supply filter values, never SQL subquery components.
+            if (is_object($f)) {
+                foreach (['tableRelated', 'fieldSubSelect', 'fieldWhere', 'operatorSubSelect'] as $sqlPart) {
+                    if (property_exists($f, $sqlPart)) {
+                        $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+                    }
+                }
+            }
 
             if (! isset($f->type)) {
                 continue;
@@ -2036,40 +2043,14 @@ class BaseController extends CController
                 case 'list':
                     $value = is_array($value) ? $value : [$value];
 
-                    if (! isset($f->tableRelated)) {
-                        $paramsIn = [];
-
-                        foreach ($value as $keyIn => $v) {
-                            $this->paramsFilter["pIn$key$keyIn"] = $v;
-                            array_push($paramsIn, ":pIn$key$keyIn");
-                        }
-
-                        $paramsIn = implode(',', $paramsIn);
-                        $condition .= " AND $field IN($paramsIn)";
-                    } else {
-                        $value             = $value[0];
-                        $operatorSubSelect = isset($f->operatorSubSelect) ? $f->operatorSubSelect : '=';
-
-                        $table = $f->tableRelated;
-                        $fieldSub = $f->fieldSubSelect;
-                        $fieldWhere = $f->fieldWhere;
-
-                        SqlInject::sanitize($table);
-                        SqlInject::sanitize($fieldSub);
-                        SqlInject::sanitize($fieldWhere);
-
-
-                        $allowedOps = ['=', '>', '<', '>=', '<='];
-                        if (!in_array($operatorSubSelect, $allowedOps)) {
-                            exit;
-                        }
-
-                        $paramName = "p$key";
-                        $this->paramsFilter[$paramName] = $value;
-
-                        $subSelect         = "SELECT DISTINCT $fieldSub FROM $table WHERE $fieldWhere $operatorSubSelect :$paramName";
-                        $condition .= " AND $field IN($subSelect)";
+                    $paramsIn = [];
+                    foreach ($value as $keyIn => $v) {
+                        $this->paramsFilter["pIn$key$keyIn"] = $v;
+                        $paramsIn[] = ":pIn$key$keyIn";
                     }
+
+                    $paramsIn = implode(',', $paramsIn);
+                    $condition .= " AND $field IN($paramsIn)";
                     break;
             }
         }

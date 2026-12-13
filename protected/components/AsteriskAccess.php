@@ -1199,6 +1199,16 @@ class AsteriskAccess
         return "dtls_auto_generate_cert=yes\nwebrtc=yes\n";
     }
 
+    private static function formatVoicemailEntry($sip)
+    {
+        // Related user fields are outside the SIP record's single-line validation.
+        $name = AsteriskConfigValue::assertSingleLine($sip->idUser->lastname . ' ' . $sip->idUser->firstname);
+        // Commas separate mailbox fields and semicolons start configuration comments.
+        $name = trim(preg_replace('/[,; \t]+/', ' ', $name));
+
+        return $sip->name . ' => ' . $sip->voicemail_password . ',' . $name . ',' . $sip->voicemail_email . "\n";
+    }
+
     public function generateSipPeers()
     {
         ini_set('memory_limit', '-1');
@@ -1251,11 +1261,8 @@ class AsteriskAccess
 
                 foreach ($modelSip as $key => $sip) {
 
-                    // voicemail (igual ao código antigo)
                     if (isset($sip->voicemail) && $sip->voicemail == 1) {
-                        $voicemail .= $sip->name . " => " . $sip->voicemail_password . "," .
-                            $sip->idUser->lastname . ' ' . $sip->idUser->firstname . "," .
-                            $sip->voicemail_email . "\n";
+                        $voicemail .= self::formatVoicemailEntry($sip);
                     }
 
                     // usuário inativo não gera peer
@@ -1477,7 +1484,7 @@ class AsteriskAccess
                 foreach ($modelSip as $key => $sip) {
 
                     if (isset($sip->voicemail) && $sip->voicemail == 1) {
-                        $voicemail .= $sip->name . " => " . $sip->voicemail_password . "," . $sip->idUser->lastname . ' ' . $sip->idUser->firstname . "," . $sip->voicemail_email . "\n";
+                        $voicemail .= self::formatVoicemailEntry($sip);
                     }
 
                     if ($sip->idUser->active == 0) {

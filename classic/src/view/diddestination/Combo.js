@@ -7,6 +7,12 @@ Ext.define('MBilling.view.diddestination.Combo', {
     forceSelection: true,
     editable: false,
     value: 1,
+    initComponent: function () {
+        this.callParent(arguments);
+        if (!App.user.isAdmin) {
+            this.getStore().remove(this.getStore().getById('10'));
+        }
+    },
     store: {
         fields: ['id', 'name'],
         data: [{

@@ -70,6 +70,16 @@ class DiddestinationController extends Controller
         parent::init();
     }
 
+    public function actionImportFromCsv()
+    {
+        // CSV loads directly into the table without running beforeSave.
+        if (! Yii::app()->session['isAdmin']) {
+            $this->sendError('Access denied.', [], 403);
+            return;
+        }
+        parent::actionImportFromCsv();
+    }
+
     public function beforeSave($values)
     {
 
@@ -82,6 +92,20 @@ class DiddestinationController extends Controller
         } else {
             // Apply the same default that will be persisted before checking the destination.
             $values['voip_call'] = isset($values['voip_call']) ? $values['voip_call'] : 1;
+        }
+
+        // Type 10 contains executable Asterisk dialplan, including on partial updates.
+        if (! Yii::app()->session['isAdmin']) {
+            $type = $values['voip_call'] ?? $current->voip_call;
+            if (
+                ($current !== null && (int) $current->voip_call === 10)
+                || ! is_scalar($type) || ! preg_match('/^[0-9]+$/D', (string) $type)
+                || (int) $type === 10
+                || (isset($values['context']) && $values['context'] !== '')
+            ) {
+                $this->sendError('Access denied.', [], 403);
+            }
+            unset($values['context']);
         }
 
         if (Yii::app()->session['isClient']) {
@@ -442,7 +466,9 @@ class DiddestinationController extends Controller
 
     public function afterSave($model, $values)
     {
-        AsteriskAccess::instance()->writeDidContext();
+        if (Yii::app()->session['isAdmin']) {
+            AsteriskAccess::instance()->writeDidContext();
+        }
 
         if ($this->isNewRecord) {
             $modelDid = Did::model()->findByPk((int) $model->id_did);
