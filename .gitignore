@@ -102,3 +102,4 @@ tests
 tools
 resources/ia_agent/INSTALL.md
 resources/ia_agent/README.md
+protected/tests

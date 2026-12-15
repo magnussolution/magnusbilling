@@ -111,30 +111,50 @@ class Magnus
         return true;
     }
 
+    private function rejectAgiField($agi, $field, $value, $expected)
+    {
+        // Escape control bytes, quotes and backslashes before issuing AGI VERBOSE.
+        $value = (string) $value;
+        $preview = preg_replace_callback('/[^A-Za-z0-9_+*.-]/', static function ($match) {
+            return sprintf('%%%02X', ord($match[0]));
+        }, substr($value, 0, 80));
+        $agi->verbose(sprintf('Invalid %s [%s%s] - expected %s (hangup 21)',
+            $field, $preview, strlen($value) > 80 ? '...' : '', $expected), 1);
+        $this->hangup($agi, 21);
+    }
+
     public function setAccountcode($agi, $accountcode)
     {
-        if (preg_match('/\A[A-Za-z0-9]*\z/', (string) $accountcode) !== 1) {
-            $this->hangup($agi, 21);
+        if (preg_match('/\A[A-Za-z0-9_-]*\z/', (string) $accountcode) !== 1) {
+            $this->rejectAgiField($agi, 'accountcode', $accountcode, 'letters, digits, underscore or hyphen');
         }
 
         $this->accountcode = $accountcode;
     }
 
+    public static function isValidCallerId($callerId)
+    {
+        return preg_match('/\A(?:[A-Za-z0-9]+|\+[0-9]+)\z/', $callerId) === 1;
+    }
+
     public function get_agi_request_parameter($agi)
     {
-
-
-        $extension = $agi->request['agi_extension'] ?? '';
-        $callerId  = $agi->request['agi_callerid'] ?? '';
+        $extension    = $agi->request['agi_extension'] ?? '';
+        $callerId     = $agi->request['agi_callerid'] ?? '';
         $callerIdName = $agi->request['agi_calleridname'] ?? '';
-        if (preg_match('/\A(?:[A-Za-z0-9]+|\*(?:120|160|180|181))\z/', $extension) !== 1 ||
-            preg_match('/\A[A-Za-z0-9]+\z/', $callerId) !== 1 ||
-            preg_match('/\A[A-Za-z0-9]*\z/', $callerIdName) !== 1) {
-            $this->hangup($agi, 21);
+        if (preg_match('/\A(?:[A-Za-z0-9]+|\+[0-9]+|\*(?:120|160|180|181))\z/', $extension) !== 1) {
+            $this->rejectAgiField($agi, 'extension', $extension, 'alphanumeric extension, +digits or *120/*160/*180/*181');
+        }
+        if (! self::isValidCallerId($callerId)) {
+            $this->rejectAgiField($agi, 'callerid', $callerId, 'alphanumeric ID or +digits');
+        }
+        if (preg_match('/\A[^\p{Cc}]*\z/u', $callerIdName) !== 1) {
+            $this->rejectAgiField($agi, 'calleridname', $callerIdName, 'UTF-8 display name without control characters');
         }
 
         $this->setAccountcode($agi, $agi->get_variable("MB_ACC", true));
-        $this->dnid        = $extension;
+        // Match the billing dialplan's _+X. normalization before tariff lookup.
+        $this->dnid        = ltrim($extension, '+');
         $this->CallerID    = $callerId;
         $this->channel  = $agi->request['agi_channel'];
 

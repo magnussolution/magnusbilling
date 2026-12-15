@@ -357,7 +357,7 @@ class DidAgi
                 $MAGNUS->agiconfig['say_timetocall']  = $MAGNUS->agiconfig['callingcard_say_timetocall'];
                 $MAGNUS->accountcode                  = null;
                 $callerIdName = $agi->request['agi_calleridname'] ?? '';
-                if (! is_numeric($MAGNUS->CallerID) && $callerIdName !== '') {
+                if (! is_numeric($MAGNUS->CallerID) && Magnus::isValidCallerId($callerIdName)) {
                     $MAGNUS->CallerID = $callerIdName;
                 }
                 $agi->verbose('CallerID ' . $MAGNUS->CallerID);
