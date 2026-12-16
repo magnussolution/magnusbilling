@@ -38,10 +38,10 @@ sed -i "s/^Group .*/Group $APACHE_USER/" $HTTP_CONFIG
 
 
 ## set default permissions 
-find /etc/asterisk -name "*magnus*" -exec chown asterisk:asterisk {} \;
-find /etc/asterisk -name "*magnus*" -exec chmod 660 {} \;
-find /etc/asterisk -name "*mbilling*" -exec chown asterisk:asterisk {} \;
-find /etc/asterisk -name "*mbilling*" -exec chmod 660 {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*magnus*" -exec chown asterisk:asterisk {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*magnus*" -exec chmod 660 {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*mbilling*" -exec chown asterisk:asterisk {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*mbilling*" -exec chmod 660 {} \;
 
 mkdir -p /var/spool/asterisk/outgoing/.magnusbilling-tmp
 chown root:asterisk /var/spool/asterisk/outgoing
@@ -87,6 +87,7 @@ for command_name in addmyip delmyip releaseAll; do
 done
 
 ##update database
+bash /var/www/html/mbilling/protected/commands/prepare-sip-files.sh || exit 1
 if ! php /var/www/html/mbilling/cron.php UpdateMysql; then
     echo "The database migration failed. The MagnusBilling update was aborted."
     exit 1

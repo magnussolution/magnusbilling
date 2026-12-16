@@ -1211,6 +1211,40 @@ class AsteriskAccess
 
     public function generateSipPeers()
     {
+        $publisher = new SipConfigPublisher('/etc/asterisk/sip-peers');
+        $publisher->generate(function () {
+            return $this->renderSipPeers();
+        }, function () {
+            $voicemail = $this->reloadSipModule('VoiceMailReload');
+            $pjsip = $this->reloadSipModule('pjsipReload');
+            return $pjsip && $voicemail;
+        });
+    }
+
+    private function reloadSipModule($method)
+    {
+        for ($attempt = 0; $attempt < 7; $attempt++) {
+            if ($attempt > 0) {
+                usleep(100000 * (1 << ($attempt - 1)));
+            }
+            $response = self::instance()->$method();
+            $output = ($response['Message'] ?? '') . ' ' . ($response['data'] ?? '');
+            if (stripos($output, 'already in progress') !== false) {
+                continue;
+            }
+            if (! $response || strcasecmp($response['Response'] ?? '', 'Error') === 0
+                || stripos($output, 'No such command') !== false
+                || stripos($output, 'reported a reload failure') !== false) {
+                break;
+            }
+            return true;
+        }
+        Yii::log('Asterisk reload failed: ' . $method, CLogger::LEVEL_ERROR, 'asterisk');
+        return false;
+    }
+
+    private function renderSipPeers()
+    {
         ini_set('memory_limit', '-1');
         $modelSip = Sip::model()->findAll();
 
@@ -1222,427 +1256,213 @@ class AsteriskAccess
             ), false);
         }
 
-        $pjsipFile     = '/etc/asterisk/pjsip_magnus_user.conf';
-        $voicemailFile = '/etc/asterisk/voicemail_magnus.conf';
+        $dynamicIdentifyMatches = [];
 
-        // reset files
-        file_put_contents($pjsipFile, '');
-        file_put_contents($voicemailFile, '');
-
-        $fr_voicemail = fopen($voicemailFile, "w");
-        $voicemail    = "[billing]\n";
-
-        if (count($modelSip)) {
-            $dynamicIdentifyMatches = [];
-
-            foreach ($modelSip as $sipCandidate) {
-                if ($sipCandidate->idUser->active == 0 || strtolower(trim($sipCandidate->host)) !== 'dynamic') {
-                    continue;
-                }
-
-                $permitMatch = self::getPjsipIdentifyMatchFromPermit($sipCandidate->permit);
-                if ($permitMatch !== null) {
-                    $dynamicIdentifyMatches[$permitMatch] = isset($dynamicIdentifyMatches[$permitMatch])
-                        ? $dynamicIdentifyMatches[$permitMatch] + 1
-                        : 1;
-                }
+        foreach ($modelSip as $sipCandidate) {
+            if ($sipCandidate->idUser->active == 0 || strtolower(trim($sipCandidate->host)) !== 'dynamic') {
+                continue;
             }
 
-            $fd = fopen($pjsipFile, "w");
+            $permitMatch = self::getPjsipIdentifyMatchFromPermit($sipCandidate->permit);
+            if ($permitMatch !== null) {
+                $dynamicIdentifyMatches[$permitMatch] = isset($dynamicIdentifyMatches[$permitMatch])
+                    ? $dynamicIdentifyMatches[$permitMatch] + 1
+                    : 1;
+            }
+        }
 
-            if ($fd) {
-                $globalConfig  = "[global]\n";
-                $globalConfig .= "type=global\n";
-                $globalConfig .= "endpoint_identifier_order=ip,username,auth_username\n";
+        $voicemail = "[billing]\n";
+        $pjsip = "[global]\ntype=global\nendpoint_identifier_order=ip,username,auth_username\n";
 
-                if (fwrite($fd, $globalConfig) === false) {
-                    echo gettext("Impossible to write to the file") . " ($pjsipFile)";
+        foreach ($modelSip as $sip) {
+
+            if (isset($sip->voicemail) && $sip->voicemail == 1) {
+                $voicemail .= self::formatVoicemailEntry($sip);
+            }
+
+            // usuário inativo não gera peer
+            if ($sip->idUser->active == 0) {
+                continue;
+            }
+
+            // host:port
+            if (preg_match('/\:/', $sip->host)) {
+                $hostParts  = explode(':', $sip->host);
+                $host       = trim($hostParts[0]);
+                $port       = (int)$hostParts[1];
+            } else {
+                $host = trim($sip->host);
+                $port = 5060;
+            }
+
+            $sip->name        = trim($sip->name);
+            $sip->defaultuser = trim($sip->defaultuser);
+            $sip->fromuser    = trim($sip->fromuser);
+
+            // names for sections
+            $endpointName = strlen($sip->name) ? $sip->name : $host;
+            $authName     = $endpointName . "_auth";
+            $aorName      = $endpointName;
+            $identifyName = $endpointName . "_identify";
+
+            // username for auth (mantém lógica defaultuser/name)
+            $authUsername = strlen($sip->defaultuser) > 0 ? $sip->defaultuser : $sip->name;
+
+            // -------- AUTH --------
+            // Fixed-IP accounts configured for IP-only authentication
+            // are identified by identify/match and must not have auth=.
+            $line = PjsipAuthenticationMode::authSection(
+                $sip,
+                $authName,
+                $authUsername
+            );
+
+            // -------- AOR --------
+            $line .= "\n[" . $aorName . "]\n";
+            $line .= "type=aor\n";
+            if (isset($sip->max_contacts) && strlen($sip->max_contacts) > 0) {
+                $line .= "max_contacts=" . trim($sip->max_contacts) . "\n";
+            }
+            if ($host == 'dynamic') {
+                // Replace stale registrations without changing the
+                // account's configured maximum number of contacts.
+                $line .= "remove_existing=yes\n";
+                $line .= "remove_unavailable=yes\n";
+            }
+            if ($host != 'dynamic') {
+
+                // peer por IP
+                $line .= "contact=sip:" . $host;
+                if ($port != 5060) {
+                    $line .= ":" . $port;
                 }
+                $line .= "\n";
+            }
 
-                foreach ($modelSip as $key => $sip) {
+            if (strlen($sip->qualify) > 0 && $sip->qualify != 'no') {
+                $line .= "qualify_frequency=60\n";
+            }
 
-                    if (isset($sip->voicemail) && $sip->voicemail == 1) {
-                        $voicemail .= self::formatVoicemailEntry($sip);
-                    }
+            // -------- ENDPOINT --------
+            $line .= "\n[" . $endpointName . "]\n";
+            $line .= "type=endpoint\n";
+            $line .= self::getPjsipEndpointTransportAndWebrtcConfig(
+                isset($sip->webrtc) ? $sip->webrtc : 'no',
+                isset($sip->sip_config) ? $sip->sip_config : ''
+            );
+            $line .= "identify_by="
+                . PjsipAuthenticationMode::endpointIdentifyBy($sip)
+                . "\n";
 
-                    // usuário inativo não gera peer
-                    if ($sip->idUser->active == 0) {
+            // accountcode -> set_var
+            $line .= "set_var=MB_ACC=" . $sip->idUser->username . "\n";
+
+            // context
+            if (strlen($sip->context) > 0) {
+                $line .= "context=" . $sip->context . "\n";
+            } else {
+                $line .= "context=billing\n";
+            }
+
+            // dtmfmode (RFC2833 -> rfc4733 no pjsip)
+            if (strlen($sip->dtmfmode) > 0) {
+                $dtmf = strtolower($sip->dtmfmode);
+                if ($dtmf == 'rfc2833') {
+                    $dtmf = 'rfc4733';
+                }
+                $line .= "dtmf_mode=" . $dtmf . "\n";
+            }
+
+            // codecs
+            $line .= "disallow=all\n";
+            if (strlen($sip->allow) > 0) {
+                $codecs = explode(",", $sip->allow);
+                foreach ($codecs as $codec) {
+                    $codec = trim($codec);
+                    if ($codec == '') {
                         continue;
                     }
-
-                    // host:port
-                    if (preg_match('/\:/', $sip->host)) {
-                        $hostParts  = explode(':', $sip->host);
-                        $host       = trim($hostParts[0]);
-                        $port       = (int)$hostParts[1];
-                    } else {
-                        $host = trim($sip->host);
-                        $port = 5060;
-                    }
-
-                    $sip->name        = trim($sip->name);
-                    $sip->defaultuser = trim($sip->defaultuser);
-                    $sip->fromuser    = trim($sip->fromuser);
-
-                    // names for sections
-                    $endpointName = strlen($sip->name) ? $sip->name : $host;
-                    $authName     = $endpointName . "_auth";
-                    $aorName      = $endpointName;
-                    $identifyName = $endpointName . "_identify";
-
-                    // username for auth (mantém lógica defaultuser/name)
-                    $authUsername = strlen($sip->defaultuser) > 0 ? $sip->defaultuser : $sip->name;
-
-                    // -------- AUTH --------
-                    // Fixed-IP accounts configured for IP-only authentication
-                    // are identified by identify/match and must not have auth=.
-                    $line = PjsipAuthenticationMode::authSection(
-                        $sip,
-                        $authName,
-                        $authUsername
-                    );
-
-                    // -------- AOR --------
-                    $line .= "\n[" . $aorName . "]\n";
-                    $line .= "type=aor\n";
-                    if (isset($sip->max_contacts) && strlen($sip->max_contacts) > 0) {
-                        $line .= "max_contacts=" . trim($sip->max_contacts) . "\n";
-                    }
-                    if ($host == 'dynamic') {
-                        // Replace stale registrations without changing the
-                        // account's configured maximum number of contacts.
-                        $line .= "remove_existing=yes\n";
-                        $line .= "remove_unavailable=yes\n";
-                    }
-                    if ($host != 'dynamic') {
-
-                        // peer por IP
-                        $line .= "contact=sip:" . $host;
-                        if ($port != 5060) {
-                            $line .= ":" . $port;
-                        }
-                        $line .= "\n";
-                    }
-
-                    if (strlen($sip->qualify) > 0 && $sip->qualify != 'no') {
-                        $line .= "qualify_frequency=60\n";
-                    }
-
-                    // -------- ENDPOINT --------
-                    $line .= "\n[" . $endpointName . "]\n";
-                    $line .= "type=endpoint\n";
-                    $line .= self::getPjsipEndpointTransportAndWebrtcConfig(
-                        isset($sip->webrtc) ? $sip->webrtc : 'no',
-                        isset($sip->sip_config) ? $sip->sip_config : ''
-                    );
-                    $line .= "identify_by="
-                        . PjsipAuthenticationMode::endpointIdentifyBy($sip)
-                        . "\n";
-
-                    // accountcode -> set_var
-                    $line .= "set_var=MB_ACC=" . $sip->idUser->username . "\n";
-
-                    // context
-                    if (strlen($sip->context) > 0) {
-                        $line .= "context=" . $sip->context . "\n";
-                    } else {
-                        $line .= "context=billing\n";
-                    }
-
-                    // dtmfmode (RFC2833 -> rfc4733 no pjsip)
-                    if (strlen($sip->dtmfmode) > 0) {
-                        $dtmf = strtolower($sip->dtmfmode);
-                        if ($dtmf == 'rfc2833') {
-                            $dtmf = 'rfc4733';
-                        }
-                        $line .= "dtmf_mode=" . $dtmf . "\n";
-                    }
-
-                    // codecs
-                    $line .= "disallow=all\n";
-                    if (strlen($sip->allow) > 0) {
-                        $codecs = explode(",", $sip->allow);
-                        foreach ($codecs as $codec) {
-                            $codec = trim($codec);
-                            if ($codec == '') {
-                                continue;
-                            }
-                            $line .= "allow=" . $codec . "\n";
-                        }
-                    }
-
-                    // NAT equivalentes
-                    $line .= "rtp_symmetric=yes\n";
-                    $line .= "force_rport=yes\n";
-                    $line .= "rewrite_contact=yes\n";
-
-                    // direct media
-                    if (strlen($sip->directmedia) > 0) {
-                        $line .= "direct_media=" . ($sip->directmedia == 'yes' ? 'yes' : 'no') . "\n";
-                    } else {
-                        $line .= "direct_media=no\n";
-                    }
-
-                    // from_user / from_domain
-                    if (strlen($sip->fromuser) > 0) {
-                        $line .= "from_user=" . $sip->fromuser . "\n";
-                    }
-                    if ($host != 'dynamic') {
-                        $line .= "from_domain=" . $host . "\n";
-                    }
-
-                    // language
-                    if (strlen($sip->language) > 0) {
-                        $line .= "language=" . $sip->language . "\n";
-                    }
-
-                    // allowtransfer (aproximação)
-                    if ($sip->allowtransfer == 'no') {
-                        $line .= "allow_transfer=no\n";
-                    } else {
-                        $line .= "allow_transfer=yes\n";
-                    }
-
-                    // callerid
-                    $line .= "callerid=" . $sip->callerid  . "\n";
-
-                    $sipGroup = trim((string) $sip->sip_group);
-                    if ($sipGroup !== '') {
-                        $line .= "named_call_group=" . $sipGroup . "\n";
-                        $line .= "named_pickup_group=" . $sipGroup . "\n";
-                    }
-
-                    // amarra auth/aor
-                    $line .= PjsipAuthenticationMode::endpointAuthLine($sip, $authName);
-                    $line .= "aors=" . $aorName . "\n";
-
-                    // -------- IDENTIFY (host fixo ou permit de host único) --------
-                    $identifyMatch = null;
-                    if ($host != 'dynamic') {
-                        $identifyMatch = $host;
-                    } else {
-                        $permitMatch = self::getPjsipIdentifyMatchFromPermit($sip->permit);
-                        if ($permitMatch !== null && $dynamicIdentifyMatches[$permitMatch] === 1) {
-                            $identifyMatch = $permitMatch;
-                        }
-                    }
-
-                    if ($identifyMatch !== null) {
-                        $line .= "\n[" . $identifyName . "]\n";
-                        $line .= "type=identify\n";
-                        $line .= "endpoint=" . $endpointName . "\n";
-                        $line .= "match=" . $identifyMatch . "\n";
-                    }
-
-                    if (fwrite($fd, $line) === false) {
-                        echo gettext("Impossible to write to the file") . " ($pjsipFile)";
-                        break;
-                    }
+                    $line .= "allow=" . $codec . "\n";
                 }
-
-                fclose($fd);
             }
+
+            // NAT equivalentes
+            $line .= "rtp_symmetric=yes\n";
+            $line .= "force_rport=yes\n";
+            $line .= "rewrite_contact=yes\n";
+
+            // direct media
+            if (strlen($sip->directmedia) > 0) {
+                $line .= "direct_media=" . ($sip->directmedia == 'yes' ? 'yes' : 'no') . "\n";
+            } else {
+                $line .= "direct_media=no\n";
+            }
+
+            // from_user / from_domain
+            if (strlen($sip->fromuser) > 0) {
+                $line .= "from_user=" . $sip->fromuser . "\n";
+            }
+            if ($host != 'dynamic') {
+                $line .= "from_domain=" . $host . "\n";
+            }
+
+            // language
+            if (strlen($sip->language) > 0) {
+                $line .= "language=" . $sip->language . "\n";
+            }
+
+            // allowtransfer (aproximação)
+            if ($sip->allowtransfer == 'no') {
+                $line .= "allow_transfer=no\n";
+            } else {
+                $line .= "allow_transfer=yes\n";
+            }
+
+            // callerid
+            $line .= "callerid=" . $sip->callerid  . "\n";
+
+            $sipGroup = trim((string) $sip->sip_group);
+            if ($sipGroup !== '') {
+                $line .= "named_call_group=" . $sipGroup . "\n";
+                $line .= "named_pickup_group=" . $sipGroup . "\n";
+            }
+
+            // amarra auth/aor
+            $line .= PjsipAuthenticationMode::endpointAuthLine($sip, $authName);
+            $line .= "aors=" . $aorName . "\n";
+
+            // -------- IDENTIFY (host fixo ou permit de host único) --------
+            $identifyMatch = null;
+            if ($host != 'dynamic') {
+                $identifyMatch = $host;
+            } else {
+                $permitMatch = self::getPjsipIdentifyMatchFromPermit($sip->permit);
+                if ($permitMatch !== null && $dynamicIdentifyMatches[$permitMatch] === 1) {
+                    $identifyMatch = $permitMatch;
+                }
+            }
+
+            if ($identifyMatch !== null) {
+                $line .= "\n[" . $identifyName . "]\n";
+                $line .= "type=identify\n";
+                $line .= "endpoint=" . $endpointName . "\n";
+                $line .= "match=" . $identifyMatch . "\n";
+            }
+
+            $pjsip .= $line;
         }
 
-        if (fwrite($fr_voicemail, $voicemail) === false) {
-            echo "Impossible to write to the file ($voicemailFile)";
-        }
-        fclose($fr_voicemail);
-
-        AsteriskAccess::instance()->VoiceMailReload();
-        AsteriskAccess::instance()->pjsipReload();
+        return [
+            'voicemail_magnus.conf' => $voicemail,
+            'pjsip_magnus_user.conf' => $pjsip,
+        ];
     }
-
-
 
     public function generateSipPeersOLD()
     {
-        ini_set('memory_limit', '-1');
-
-        $modelSip = Sip::model()->findAll();
-
-        foreach ($modelSip as $sip) {
-            $sip->setAttributes(AsteriskConfigValue::assertRecord(
-                $sip->attributes,
-                'sip.' . (isset($sip->id) ? $sip->id : 'new'),
-                ['sip_config']
-            ), false);
-        }
-
-        $buddyfile = '/etc/asterisk/pjsip_magnus_user.conf';
-
-        $voicemailFile = '/etc/asterisk/voicemail_magnus.conf';
-        file_put_contents($voicemailFile, '');
-        $fr_voicemail = fopen($voicemailFile, "w");
-        $voicemail    = "[billing]\n";
-
-        if (count($modelSip)) {
-
-            $fd = fopen($buddyfile, "w");
-
-            if ($fd) {
-                foreach ($modelSip as $key => $sip) {
-
-                    if (isset($sip->voicemail) && $sip->voicemail == 1) {
-                        $voicemail .= self::formatVoicemailEntry($sip);
-                    }
-
-                    if ($sip->idUser->active == 0) {
-                        continue;
-                    }
-
-                    if (preg_match('/\:/', $sip->host)) {
-                        $host      = explode(':', $sip->host);
-                        $sip->host = $host[0];
-                        $port      = $host[1];
-                    } else {
-                        $port = 5060;
-                    }
-
-                    $sip->name        = trim($sip->name);
-                    $sip->defaultuser = trim($sip->defaultuser);
-                    $sip->fromuser    = trim($sip->fromuser);
-
-                    if ($sip->techprefix > 1) {
-                        $line = "\n\n[" . $sip->host . "]\n";
-                    } else {
-                        $line = "\n\n[" . $sip->name . "]\n";
-                        $line .= 'accountcode=' . $sip->idUser->username . "\n";
-                        if (strlen($sip->defaultuser) > 1) {
-                            $line .= 'defaultuser=' . $sip->defaultuser . "\n";
-                        }
-                        if (strlen($sip->fromuser) > 1) {
-                            $line .= 'fromuser=' . $sip->fromuser . "\n";
-                        }
-
-                        if (strlen($sip->secret) > 1) {
-                            $line .= 'secret=' . $sip->secret . "\n";
-                        }
-                    }
-
-                    if ($sip->host != 'dynamic') {
-                        $line .= 'deny=0.0.0.0/0.0.0.0' . "\n";
-                        $line .= 'permit=' . $sip->host . "/255.255.255.0\n";
-                    } else {
-                        if (strlen($sip->deny) > 1) {
-                            $line .= 'deny=' . $sip->deny . "\n";
-                        }
-                        if (strlen($sip->permit) > 1) {
-                            $line .= 'permit=' . $sip->permit . "\n";
-                        }
-                    }
-
-                    if (isset($port) && $port != 5060) {
-                        $line .= 'post=' . $port . "\n";
-                    }
-
-                    $line .= 'host=' . $sip->host . "\n";
-                    $line .= 'fromdomain=' . $sip->host . "\n";
-                    $line .= 'disallow=' . $sip->disallow . "\n";
-
-                    $codecs = explode(",", $sip->allow);
-                    foreach ($codecs as $codec) {
-                        $line .= 'allow=' . $codec . "\n";
-                    }
-
-                    if (strlen($sip->directmedia) > 1) {
-                        $line .= 'directmedia=' . $sip->directmedia . "\n";
-                    }
-
-                    if (strlen($sip->context) > 1) {
-                        $line .= 'context=' . $sip->context . "\n";
-                    }
-
-                    if (strlen($sip->dtmfmode) > 1) {
-                        $line .= 'dtmfmode=' . $sip->dtmfmode . "\n";
-                    }
-
-                    if (strlen($sip->insecure) > 1) {
-                        $line .= 'insecure=' . $sip->insecure . "\n";
-                    }
-
-                    if (strlen($sip->nat) > 1) {
-                        $line .= 'nat=' . $sip->nat . "\n";
-                    }
-
-                    if (strlen($sip->qualify) > 1) {
-                        $line .= 'qualify=' . $sip->qualify . "\n";
-                    }
-
-                    if (strlen($sip->type) > 1) {
-                        $line .= 'type=' . $sip->type . "\n";
-                    }
-
-                    if (strlen($sip->regexten) > 1) {
-                        $line .= 'regexten=' . $sip->regexten . "\n";
-                    }
-
-                    if (strlen($sip->amaflags) > 1) {
-                        $line .= 'amaflags=' . $sip->amaflags . "\n";
-                    }
-
-                    if (strlen($sip->callerid) > 1) {
-
-                        if (preg_match('/\<.*\>/', $sip->callerid)) {
-                            $line .= 'callerid=' . $sip->callerid . "\n";
-                        } else {
-                            $line .= 'callerid=<' . $sip->callerid . ">\n";
-                        }
-                    }
-
-                    if (strlen($sip->language) > 1) {
-                        $line .= 'language=' . $sip->language . "\n";
-                    }
-
-                    if ($sip->calllimit > 0) {
-                        $line .= 'call-limit=' . $sip->calllimit . "\n";
-                    }
-
-                    if (strlen($sip->mohsuggest) > 1) {
-                        $line .= 'mohsuggest=' . $sip->mohsuggest . "\n";
-                    }
-
-
-                    $line .= 'allowtransfer=' . $sip->allowtransfer . "\n";
-
-                    if ($sip->context == 'encryption') {
-                        $line .= "encryption=yes\n";
-                        $line .= "avpf=yes\n";
-                        $line .= "force_avp=yes\n";
-                        $line .= "icesupport=yes\n";
-                        $line .= "dtlsenable=yes\n";
-                        $line .= "dtlsverify=fingerprint\n";
-                        $line .= "dtlscertfile=/etc/asterisk/certificate/asterisk.pem\n";
-                        $line .= "dtlscafile=/etc/asterisk/certificate/ca.crt\n";
-                        $line .= "dtlssetup=actpass\n";
-                        $line .= "rtcp_mux=yes\n";
-                    }
-
-                    if (isset($sip->sip_config) && $sip->sip_config != '') {
-                        $line .= $sip->sip_config . "\n";
-                    }
-
-                    if (strlen($sip->sip_group) > 0) {
-                        $line .= 'namedcallgroup=' . $sip->sip_group . "\n";
-                        $line .= 'namedpickupgroup=' . $sip->sip_group . "\n";
-                    }
-
-                    if (fwrite($fd, $line) === false) {
-                        echo gettext("Impossible to write to the file") . " ($buddyfile)";
-                        break;
-                    }
-                }
-
-                fclose($fd);
-            }
-        }
-        if (fwrite($fr_voicemail, $voicemail) === false) {
-            echo "Impossible to write to the file ($fr_voicemail)";
-        }
-        AsteriskAccess::instance()->VoiceMailReload();
-
-        AsteriskAccess::instance()->pjsipReload();
+        $this->generateSipPeers();
     }
+
     public function generateIaxPeers()
     {
 

@@ -1063,6 +1063,7 @@ systemctl enable fail2ban.service
 systemctl restart fail2ban.service 
 iptables -L -v
 
+bash /var/www/html/mbilling/protected/commands/prepare-sip-files.sh || exit 1
 php /var/www/html/mbilling/cron.php updatemysql
 
 
@@ -1101,10 +1102,10 @@ usermod -aG asterisk $APACHE_USER
 systemctl restart apache2
 
 #permissions
-find /etc/asterisk -name "*magnus*" -exec chown asterisk:asterisk {} \;
-find /etc/asterisk -name "*magnus*" -exec chmod 660 {} \;
-find /etc/asterisk -name "*mbilling*" -exec chown asterisk:asterisk {} \;
-find /etc/asterisk -name "*mbilling*" -exec chmod 660 {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*magnus*" -exec chown asterisk:asterisk {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*magnus*" -exec chmod 660 {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*mbilling*" -exec chown asterisk:asterisk {} \;
+find /etc/asterisk -path /etc/asterisk/sip-peers -prune -o -type f -name "*mbilling*" -exec chmod 660 {} \;
 
 
 mkdir -p /var/spool/asterisk/outgoing/.magnusbilling-tmp

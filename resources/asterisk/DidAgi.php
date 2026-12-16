@@ -493,6 +493,40 @@ class DidAgi
         }
     }
 
+    private static function directIpDial($number, $ip)
+    {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $host = preg_replace('/^\[(.+)\]$/D', '$1', $ip);
+            if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+                return null;
+            }
+            $ip = '[' . $host . ']';
+        }
+
+        return 'PJSIP/magnus-did/sip:' . $number . '@' . $ip;
+    }
+
+    protected static function customDial($destination)
+    {
+        // Only rewrite a single direct IP. Keep named trunks and explicit SIP URIs intact.
+        if (!preg_match('~^pjsip/([a-z0-9_.*#+%-]+)@([^@]+)$~iD', trim($destination), $parts)) {
+            return $destination;
+        }
+        return self::directIpDial($parts[1], $parts[2]) ?? $destination;
+    }
+
+    protected static function multipleIpDial($did, $destination)
+    {
+        $channels = [];
+        foreach (explode(',', $destination) as $ip) {
+            $channel = self::directIpDial($did, trim($ip));
+            if ($channel !== null) {
+                $channels[] = $channel;
+            }
+        }
+        return implode('&', $channels);
+    }
+
     public function call_did(&$agi, &$MAGNUS, &$CalcAgi, $destinationIvr = false)
     {
 
@@ -689,7 +723,7 @@ class DidAgi
                         $agi->execute('Congestion', '5');
                         break;
                     } else {
-                        $dialstr = $inst_listdestination['destination'];
+                        $dialstr = self::customDial($inst_listdestination['destination']);
 
                         $MAGNUS->startRecordCall($agi, $this->did, true);
 
@@ -719,14 +753,7 @@ class DidAgi
                 } elseif ($inst_listdestination['voip_call'] == 11) {
                     $agi->verbose("DID destination type MULTIPLES IPs ", 6);
 
-                    $ips       = explode(',', $inst_listdestination['destination']);
-                    $dialToIPs = '';
-                    foreach ($ips as $key => $ip) {
-                        $ip = trim($ip);
-                        if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                            $dialToIPs .= 'PJSIP/' . $this->did . '@' . $ip . '&';
-                        }
-                    }
+                    $dialToIPs = self::multipleIpDial($this->did, $inst_listdestination['destination']);
                     if ($dialToIPs === '') {
                         $isOnlyDestination = count($this->modelDestination) === 1;
                         $agi->verboseEvent('DID', 'DID_MULTIPLE_IPS_EMPTY', 'The multiple IP destination has no valid IP addresses.', $isOnlyDestination ? 1 : 2, [
@@ -740,7 +767,6 @@ class DidAgi
                         }
                         continue;
                     }
-                    $dialToIPs = substr($dialToIPs, 0, -1);
                     $MAGNUS->run_dial($agi, $dialToIPs);
                     $answeredtime = $agi->get_variable("ANSWEREDTIME");
                     $answeredtime = $answeredtime['data'];
