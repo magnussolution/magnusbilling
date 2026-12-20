@@ -821,6 +821,18 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.27';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.27') {
+            $this->logMessage('Applying database migration 8.0.0.27 -> 8.0.0.28 for Telegram contact fields.');
+            if (! $this->columnExists('pkg_user', 'telegram_id')) {
+                $this->executeDB("ALTER TABLE `pkg_user` ADD `telegram_id` varchar(20) DEFAULT ''");
+            }
+            if (! $this->columnExists('pkg_user', 'telegram_username')) {
+                $this->executeDB("ALTER TABLE `pkg_user` ADD `telegram_username` varchar(33) DEFAULT ''");
+            }
+            $version = '8.0.0.28';
+            $this->update($version);
+        }
     }
 
 

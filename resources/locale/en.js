@@ -724,6 +724,8 @@ Locale.load({
     'Minutes': '',
     'Misdialled trunk prefix': '',
     'MixMonitor Format': '',
+    'Telegram ID': '',
+    'Telegram username': '',
     'Mobile': '',
     'Module': '',
     'Modules': '',

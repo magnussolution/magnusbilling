@@ -71,6 +71,8 @@ class User extends Model
                     restriction_use,credit_notification_daily,email_services,email_did, inbound_call_limit', 'numerical', 'integerOnly' => true],
             ['language,mix_monitor_format,calllimit_error', 'length', 'max' => 5],
             ['zipcode, phone, mobile, vat', 'length', 'max' => 20],
+            ['telegram_id', 'match', 'pattern' => '/^[0-9]{1,20}$/D', 'allowEmpty' => true],
+            ['telegram_username', 'match', 'pattern' => '/^@?[a-zA-Z0-9_]{1,32}$/D', 'allowEmpty' => true],
             ['city, state, country, loginkey', 'length', 'max' => 40],
             ['lastname, firstname, redial,neighborhood', 'length', 'max' => 50],
             ['company_website, dist', 'length', 'max' => 100],

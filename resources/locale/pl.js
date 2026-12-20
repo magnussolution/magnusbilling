@@ -626,6 +626,8 @@ Locale.load({
     'Minimum time to charge': 'Minimalny czas na doładowanie',
     'Minutes': 'Minuty',
     'Misdialled trunk prefix': 'Błędnie wybrany prefiks linii miejskiej',
+    'Telegram ID': 'ID Telegram',
+    'Telegram username': 'Nazwa użytkownika Telegram',
     'Mobile': 'Mobilny',
     'Mobile number': 'Numer mobilny',
     'Module': 'Moduł',
