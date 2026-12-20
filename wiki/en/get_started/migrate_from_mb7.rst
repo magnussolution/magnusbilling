@@ -56,6 +56,24 @@ Record the following information before changing either server:
 Lower relevant DNS TTL values 24 to 48 hours before the cutover. Define the
 acceptance criteria, maintenance window, and rollback decision deadline.
 
+Inventory scheduled application jobs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Check both root's user crontab and the system file ``/etc/crontab``. The
+system entries include an explicit user field and also run as root. When
+comparing the stock installers, count only scheduled calls to ``cron.php``:
+
+* Version 7 writes 13 entries in root's user crontab and one in the system
+  file (``cryptocurrency``), for 14 entries overall.
+* Version 8 writes 14 in root's user crontab, including ``massivecall``,
+  and two in the system file (``cryptocurrency`` and ``failtwobanip``),
+  for 16 entries overall. A lock wrapper around PHP still counts as one job.
+
+Record local additions, disabled entries and their owners before cutover.
+Keep the separate memory-cleanup and update scripts outside this count.
+Compare schedules by job name and execution account. Check recent execution
+records separately to confirm that the required jobs actually ran.
+
 Prepare the new server
 ----------------------
 
