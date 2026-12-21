@@ -833,6 +833,45 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.28';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.28') {
+            $this->logMessage('Applying database migration 8.0.0.28 -> 8.0.0.29 for ProxyPay.');
+            foreach ([
+                'proxypay_key' => 'VARCHAR(500) NULL',
+                'proxypay_entity' => 'VARCHAR(5) NULL',
+                'proxypay_hours' => 'INT NOT NULL DEFAULT 24',
+                'proxypay_sandbox' => 'TINYINT NOT NULL DEFAULT 1',
+            ] as $column => $definition) {
+                if (! $this->columnExists('pkg_method_pay', $column)) {
+                    $this->executeDB("ALTER TABLE pkg_method_pay ADD `$column` $definition");
+                }
+            }
+            $this->executeDB("CREATE TABLE IF NOT EXISTS `pkg_proxypay_payment` (
+              `order_id` CHAR(32) NOT NULL PRIMARY KEY,
+              `id_method` INT NOT NULL,
+              `id_user` INT NOT NULL,
+              `owner_id` INT NOT NULL,
+              `sandbox` TINYINT NOT NULL,
+              `entity_id` INT NOT NULL,
+              `reference_id` BIGINT UNSIGNED NOT NULL,
+              `payment_id` BIGINT UNSIGNED NULL,
+              `amount` DECIMAL(10,2) NOT NULL,
+              `credit` DECIMAL(10,2) NOT NULL,
+              `created_at` DATETIME NOT NULL,
+              `expires_at` DATETIME NOT NULL,
+              `paid_at` DATETIME NULL,
+              `id_refill` INT NULL,
+              UNIQUE KEY `proxypay_event` (`sandbox`,`entity_id`,`payment_id`),
+              KEY `proxypay_customer` (`id_user`,`created_at`)
+            ) ENGINE=InnoDB");
+            $this->executeDB("INSERT INTO `pkg_method_pay`
+            (id_user, payment_method, show_name, country, active, active_agent, url, username, pagseguro_TOKEN, fee, min, max, showFields)
+            SELECT 1, 'proxypay', 'ProxyPay (Multicaixa)', 'Global', 0, 0, '', '', '', 0, 500, 100000,
+            'payment_method,show_name,id_user,country,active,min,max,fee,proxypay_key,proxypay_entity,proxypay_hours,proxypay_sandbox'
+            FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM pkg_method_pay WHERE payment_method = 'proxypay' AND id_user = 1)");
+            $version = '8.0.0.29';
+            $this->update($version);
+        }
     }
 
 

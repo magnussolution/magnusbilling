@@ -22,50 +22,28 @@ class IcepayController extends Controller
             $method = new $typePayment($modelMethodpay->username, $modelMethodpay->pagseguro_TOKEN);
 
             if (!$method->OnSuccess()) {
-                $data = $method->GetData();
-
-                RefillIcepay::model()->deleteByPk((int) (int) $data->orderID);
-
-                echo '<h1>Oops, some error occured</h1>
-                    <p>Error description : OnSuccess FALSE ' . $data->statusCode . ' </p>';
-                exit();
+                http_response_code(400);
+                echo Yii::t('zii', 'Invalid request parameters. Check the submitted values.');
+                return;
             }
 
             $data = $method->GetData();
-
-            /*
-            stdClass Object ( [status] => OK
-            [statusCode] => Payment Completed simulation via Test Mode
-            [merchant] => 24984
-            [orderID] => @101278590
-            [paymentID] => 12437189
-            [reference] =>
-            [transactionID] => 12437189
-            [checksum] => 6f941ba70719e4a1f19d6086247b222b954393a9 )
-
-            http://www.thantel.com/mbilling/index.php/icepay?Status=OPEN&StatusCode=Merchant+server+returned+error+or+not+reachable.&Merchant=24984&OrderID=5&PaymentID=12437479&Reference=&TransactionID=0050001667513203&Checksum=caab79e08074dd380e551ed14b3244f8eaf7a28d&PaymentMethod=IDEAL
-             */
-
-            if ($data->status == "OK" || $data->status == "OPEN") {
-                echo '<h1>Thank You! You have successfully completed the payment!</h1>';
-
-                $modelRefillIcepay = RefillIcepay::model()->findByPk((int) (int) $data->orderID);
-
-                RefillIcepay::model()->deleteByPk((int) (int) $data->orderID);
-
-                if (isset($modelRefillIcepay->credit) && Refill::model()->countRefill($data->paymentID, $modelRefillIcepay->id_user) == 0) {
-
-                    $description = 'Ycepay No.' . $data->paymentID;
-                    UserCreditManager::releaseUserCredit($modelRefillIcepay->id_user, $modelRefillIcepay->credit, $description, 1, $data->paymentID);
-                } else {
-                    echo "paymente id= $data->orderID not found";
-                }
-            } else {
-                echo '<h1>Oops, some error occured</h1>';
-                echo '<p>Error description: ' . $data->statusCode . '</p>';
+            if ($data->status === 'OPEN') {
+                echo Yii::t('zii', 'Pending');
+                return;
             }
-        } else {
-            echo 'not allow';
+            if ($data->status !== 'OK' || !ctype_digit((string) $data->paymentID)
+                || !ctype_digit((string) $data->orderID) || (int) $data->paymentID <= 0) {
+                http_response_code(400);
+                return;
+            }
+
+            $order = RefillIcepay::model()->findByPk((int) $data->orderID);
+            if ($order && $order->credit > 0 && UserCreditManager::creditConfirmedPayment(
+                $order->id_user, $order->credit, 'Ycepay No.' . $data->paymentID, $order->id
+            )) {
+                echo '<h1>' . Yii::t('zii', 'Credit added') . '</h1>';
+            }
         }
     }
 }

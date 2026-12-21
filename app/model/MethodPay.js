@@ -72,6 +72,20 @@ Ext.define('MBilling.model.MethodPay', {
         name: 'client_id',
         type: 'string'
     }, {
+        name: 'proxypay_key',
+        type: 'string'
+    }, {
+        name: 'proxypay_entity',
+        type: 'string'
+    }, {
+        name: 'proxypay_hours',
+        type: 'int',
+        defaultValue: 24
+    }, {
+        name: 'proxypay_sandbox',
+        type: 'int',
+        defaultValue: 1
+    }, {
         name: 'notification_email',
         type: 'string'
     }, {

@@ -6,6 +6,7 @@
 
 <div id="component-buy-options" width="100%">
         <form method="POST" action="" class="form-style-9" >
+        <?= CHtml::hiddenField(Yii::app()->request->csrfTokenName, Yii::app()->request->csrfToken) ?>
 
         <div class="col1">
 

@@ -717,7 +717,9 @@ class BaseController extends CController
 
             if ($this->success) {
                 //insert in log table
-                MagnusLog::insertLOG($id && $id > 0 ? 2 : 4, 'Module: ' . $module . '  ' . json_encode($values));
+                $logValues = $values;
+                unset($logValues['proxypay_key']);
+                MagnusLog::insertLOG($id && $id > 0 ? 2 : 4, 'Module: ' . $module . '  ' . json_encode($logValues));
             } else {
                 $this->nameMsg = $this->nameMsgErrors;
             }

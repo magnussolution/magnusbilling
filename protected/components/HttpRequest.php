@@ -21,7 +21,7 @@ class HttpRequest extends CHttpRequest
             }
         }
         // Payment callbacks authenticate the raw POST with the provider before processing credit.
-        if (in_array(strtolower(trim($route, '/')), ['paypal', 'paypal/index', 'stripe/webhook'], true)) {
+        if (in_array(strtolower(trim($route, '/')), ['paypal', 'paypal/index', 'stripe/webhook', 'proxypay/webhook'], true)) {
             return;
         }
         $allow = [

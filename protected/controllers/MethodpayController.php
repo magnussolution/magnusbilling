@@ -44,6 +44,7 @@ class MethodpayController extends Controller
         'client_id',
         'client_secret',
         'stripe_webhook_secret',
+        'proxypay_key',
         'notification_email',
         'SLAppToken',
         'SLAccessToken',
@@ -107,6 +108,9 @@ class MethodpayController extends Controller
     public function setAttributesModels($attributes, $models)
     {
         foreach ($attributes as $key => $attribute) {
+            if (!empty(Yii::app()->session['isAgent']) && (int) $attribute['id_user'] !== (int) Yii::app()->session['id_user']) {
+                unset($attributes[$key]['proxypay_key']);
+            }
             if (strtolower((string) $attribute['payment_method']) !== 'paghiper') {
                 continue;
             }

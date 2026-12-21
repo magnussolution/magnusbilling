@@ -43,6 +43,70 @@ class UserCreditManager
 
     }
 
+    // The description is the legacy gateway prefix plus the provider payment ID.
+    public static function creditConfirmedPayment($idUser, $amount, $description, $icepayOrder = null)
+    {
+        $db = Yii::app()->db;
+        $transaction = $db->beginTransaction();
+        try {
+            // Lock an existing row before the first consistent read, even for a first refill.
+            $sql = 'SELECT id FROM pkg_user WHERE id = :id';
+            if ($db->driverName === 'mysql') {
+                $sql .= ' FOR UPDATE';
+            }
+            $id = $db->createCommand($sql)->queryScalar([':id' => (int) $idUser]);
+            if (!$id) {
+                throw new RuntimeException('Missing payment beneficiary');
+            }
+
+            // Refill::beforeSave appends a comma followed by the old balance.
+            if (Refill::model()->exists('id_user = :id AND (description = :key OR description LIKE :prefix)', [
+                ':id' => $id, ':key' => $description, ':prefix' => $description . ',%',
+            ])) {
+                $transaction->commit();
+                return false;
+            }
+            if ($icepayOrder !== null && RefillIcepay::model()->deleteByPk((int) $icepayOrder,
+                'id_user = :id AND credit = :credit', [':id' => $id, ':credit' => $amount]) !== 1) {
+                $transaction->commit();
+                return false;
+            }
+
+            $user = User::model()->findByPk($id);
+            $refill = new Refill;
+            $refill->id_user = $id;
+            $refill->credit = $amount;
+            $refill->payment = 1;
+            $refill->description = $description;
+            $user->credit += $amount;
+            if (!$refill->save() || !$user->save()) {
+                throw new RuntimeException('Payment persistence failed');
+            }
+            $transaction->commit();
+        } catch (Throwable $e) {
+            if ($transaction->active) {
+                $transaction->rollback();
+            }
+            throw new CHttpException(500, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+        }
+
+        try {
+            $mail = new Mail(Mail::$TYPE_REFILL, $id);
+            $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
+            $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $amount);
+            $mail->replaceInEmail(Mail::$DESCRIPTION, $description);
+            $mail->send();
+        } catch (Throwable $e) {
+            Yii::log('Refill email failed for refill ' . $refill->id, 'error');
+        }
+        try {
+            ServicesProcess::checkIfServiceToPayAfterRefill($id);
+        } catch (Throwable $e) {
+            Yii::log('Service processing failed for refill ' . $refill->id, 'error');
+        }
+        return true;
+    }
+
     public static function releaseUserCredit($id_user, $credit, $description, $paymount_type = 1, $code = 0)
     {
 

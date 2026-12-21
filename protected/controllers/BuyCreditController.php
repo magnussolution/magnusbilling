@@ -91,6 +91,11 @@ class BuyCreditController extends Controller
             exit('invalid option');
         }
 
+        if ($modelMethodPay->payment_method === 'proxypay') {
+            $this->proxyCheckout($modelMethodPay, $modelUser, $_GET['amount']);
+            return;
+        }
+
         if ($modelMethodPay->payment_method === 'nowpayments') {
             $this->redirect($this->createUrl('nowpayments/index', [
                 'amount' => $_GET['amount'],
@@ -114,6 +119,54 @@ class BuyCreditController extends Controller
                 'reference'      => date('YmdHis') . '-' . $modelUser->username . '-' . $modelUser->id,
             ]);
         }
+    }
+
+    private function proxyCheckout($method, $user, $amount)
+    {
+        header('Cache-Control: no-store');
+        $payments = new ProxypayPayment;
+        $currency = $this->config['global']['base_currency'];
+        $order = $payments->quote($method, $user, $amount, $currency);
+        $request = Yii::app()->request;
+        if ($request->isPostRequest && isset($_POST['confirm_proxy'])) {
+            $token = $_POST[$request->csrfTokenName] ?? null;
+            if (!is_string($token) || !hash_equals($request->csrfToken, $token)) {
+                throw new CHttpException(403, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+            }
+            try {
+                $callback = $this->createAbsoluteUrl('proxypay/webhook', ['id_method' => $method->id], 'https');
+                $order = $payments->create($method, $user, $amount, $currency, $callback);
+            } catch (Throwable $e) {
+                $environment = $method->proxypay_sandbox ? 'TEST' : 'PROD';
+                $reason = $e instanceof ProxypayCheckoutException
+                    ? $e->getMessage()
+                    : ($e instanceof CDbException ? 'DATABASE' : 'LOCAL');
+                $code = 'PP-' . $environment . '-' . $reason;
+                Yii::log('ProxyPay ' . $code . ' method=' . (int) $method->id . ' exception=' . get_class($e), 'error');
+                $message = $e instanceof ProxypayCheckoutException && $e->getCode() === 401
+                    ? Yii::t('zii', 'ProxyPay rejected the API key. Ask the administrator to check the key for the selected environment.')
+                    : Yii::t('zii', 'Could not create the payment reference.');
+                throw new CHttpException(502, $message . ' [' . $code . ']');
+            }
+            $this->redirect($this->createUrl('buyCredit/proxyStatus', ['order' => $order['order_id']]));
+            return;
+        }
+        $this->renderPartial('proxypay', ['order' => $order]);
+    }
+
+    public function actionProxyStatus()
+    {
+        header('Cache-Control: no-store');
+        $token = $_GET['order'] ?? '';
+        $userId = (int) Yii::app()->session['id_user'];
+        $order = $userId && is_string($token) && preg_match('/^[a-f0-9]{32}$/D', $token)
+            ? Yii::app()->db->createCommand('SELECT * FROM pkg_proxypay_payment WHERE order_id=:token AND id_user=:user')
+                ->queryRow(true, [':token' => $token, ':user' => $userId])
+            : null;
+        if (!$order) {
+            throw new CHttpException(404, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+        }
+        $this->renderPartial('proxypay', ['order' => $order]);
     }
 
     public function actionPayServiceLink()

@@ -112,6 +112,30 @@ Ext.define('MBilling.view.methodPay.Form', {
             fieldLabel: t('Client secret'),
             allowBlank: true
         }, {
+            name: 'proxypay_key',
+            inputType: 'password',
+            fieldLabel: t('API Key'),
+            allowBlank: true
+        }, {
+            name: 'proxypay_entity',
+            fieldLabel: t('Multicaixa entity'),
+            maxLength: 5,
+            maskRe: /[0-9]/,
+            allowBlank: true
+        }, {
+            name: 'proxypay_hours',
+            xtype: 'numberfield',
+            fieldLabel: t('Validity (hours)'),
+            allowDecimals: false,
+            minValue: 1,
+            maxValue: 8760,
+            value: 24
+        }, {
+            name: 'proxypay_sandbox',
+            xtype: 'booleancombo',
+            fieldLabel: t('Test mode'),
+            value: 1
+        }, {
             name: 'notification_email',
             fieldLabel: t('Payment notification email'),
             vtype: 'email',

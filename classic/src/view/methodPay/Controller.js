@@ -40,7 +40,7 @@ Ext.define('MBilling.view.methodPay.Controller', {
             nowpayments = method === 'nowpayments';
         form.findField('client_id').setFieldLabel(t(nowpayments ? 'API Key' : 'Client id'));
         form.findField('client_secret').setFieldLabel(t(nowpayments ? 'IPN Secret' : 'Client secret'));
-        form.findField('fee').setFieldLabel(t(nowpayments ? 'Fee (%)' : 'Fee'));
+        form.findField('fee').setFieldLabel(t(nowpayments || method === 'proxypay' ? 'Fee (%)' : 'Fee'));
     },
     showFieldsRelated: function (showFields) {
         var me = this,
