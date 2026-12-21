@@ -300,11 +300,7 @@ if ($MAGNUS->mode == 'standard') {
             $agi->verbose(25, "Get account code from trasnfered DID");
             $MAGNUS->setAccountcode($agi, $agi->get_variable("DIDACCOUNTCODE", true));
         }
-        $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = ?) LIMIT 1";
-        $agi->verbose($sql, 25);
-        $statement = $agi->prepare($sql);
-        $statement->execute([$MAGNUS->dnid, $MAGNUS->dnid, $MAGNUS->accountcode]);
-        $MAGNUS->modelSip = $statement->fetch(PDO::FETCH_OBJ);
+        $MAGNUS->modelSip = SipCallAgi::findDestination($agi, $MAGNUS);
 
         if (isset($MAGNUS->modelSip->id) && strlen($MAGNUS->modelSip->name) > 3) {
 

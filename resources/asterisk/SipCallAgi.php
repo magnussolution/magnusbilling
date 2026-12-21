@@ -6,6 +6,36 @@
 class SipCallAgi
 {
 
+    public static function findDestination($agi, $magnus)
+    {
+        // Asterisk creates a Local channel for *2. MB_ACC is not inherited.
+        // Scope the alias to the transferring endpoint without authorizing outbound calls.
+        if (strpos($magnus->channel, 'Local/') === 0) {
+            $transferer = $agi->get_variable('TRANSFERERNAME', true, true);
+            if (preg_match('~\APJSIP/([A-Za-z0-9_.-]+)-[a-fA-F0-9]{8}\z~', (string) $transferer, $match)) {
+                $statement = $agi->prepare('SELECT dest.* FROM pkg_sip src
+                    JOIN pkg_sip dest ON dest.id_user = src.id_user
+                    WHERE src.name = ? AND dest.alias = ? LIMIT 1');
+                $statement->execute([$match[1], $magnus->dnid]);
+                $destination = $statement->fetch(PDO::FETCH_OBJ);
+                if ($destination) {
+                    $magnus->sip_account = $match[1];
+                    return $destination;
+                }
+                // Keep direct SIP dialing, but never use another user's alias.
+                $statement = $agi->prepare('SELECT * FROM pkg_sip WHERE name = ? LIMIT 1');
+                $statement->execute([$magnus->dnid]);
+                return $statement->fetch(PDO::FETCH_OBJ);
+            }
+        }
+
+        $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = ?) LIMIT 1";
+        $agi->verbose($sql, 25);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$magnus->dnid, $magnus->dnid, $magnus->accountcode]);
+        return $statement->fetch(PDO::FETCH_OBJ);
+    }
+
     public static function processCall(&$MAGNUS, &$agi, &$CalcAgi, $type = 'normal')
     {
         if (($MAGNUS->agiconfig['use_dnid'] == 1) && (strlen($MAGNUS->dnid) > 2)) {
