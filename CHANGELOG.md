@@ -6,6 +6,14 @@ migration instructions remain authoritative for deployment.
 
 ## Unreleased
 
+### Added
+
+- Users > Personal data now accepts optional Telegram ID and username fields.
+  Authorized `POST /index.php/user/read` responses include `telegram_id` and
+  `telegram_username` as strings in each row. Use digits for the ID and a
+  username with or without a leading `@`. These values are unverified contact
+  details and do not link accounts or send messages.
+
 ### Fixed
 
 - Restrict inbound identification to the provider IP for static PJSIP trunks

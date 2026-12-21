@@ -619,6 +619,8 @@ Locale.load({
     'Minutes': 'Protokoll',
     'Misdialled trunk prefi': 'Fehlgeschlagene Trunk Prefix',
     'Misdialled trunk prefix': 'Fehlanrufe TRUNK PREFIX',
+    'Telegram ID': 'Telegram-ID',
+    'Telegram username': 'Telegram-Benutzername',
     'Mobile': 'Handy',
     'Module': 'Modul',
     'Modules': 'Module',

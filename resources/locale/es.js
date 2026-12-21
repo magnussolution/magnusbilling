@@ -608,6 +608,8 @@ Locale.load({
     'Minimum time to charge': 'Tiempo mínimo de carga',
     'Minutes': 'Minutos',
     'Misdialled trunk prefix': 'Misdialled trunk prefix',
+    'Telegram ID': 'ID de Telegram',
+    'Telegram username': 'Usuario de Telegram',
     'Mobile': 'Celular',
     'Module': 'Módulo',
     'Modules': 'Módulos',

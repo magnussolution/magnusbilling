@@ -3604,6 +3604,8 @@ CREATE TABLE `pkg_user` (
   `email_services` int NOT NULL DEFAULT '1',
   `email_did` int NOT NULL DEFAULT '1',
   `inbound_call_limit` int NOT NULL DEFAULT '-1',
+  `telegram_id` varchar(20) DEFAULT '',
+  `telegram_username` varchar(33) DEFAULT '',
   PRIMARY KEY (`id`),
   UNIQUE KEY `callingcard_pin` (`callingcard_pin`),
   KEY `fk_pkg_group_user_pkg_user` (`id_group`),
@@ -3624,7 +3626,7 @@ CREATE TABLE `pkg_user` (
 
 LOCK TABLES `pkg_user` WRITE;
 /*!40000 ALTER TABLE `pkg_user` DISABLE KEYS */;
-INSERT INTO `pkg_user` VALUES (1,1,1,NULL,NULL,NULL,'root','9f4ca770b638615ac5c3e0d2da16b77c80c2f2c6',0.0000,1,'0000-00-00 00:00:00','0000-00-00 00:00:00','0000-00-00 00:00:00',0,0,'','','','',NULL,'','','','','','','','0','',NULL,'',NULL,NULL,0,'0000-00-00 00:00:00',0,0,'en','','',NULL,10,0,0,534565,'21','0',1,0,0,0,0,'','0000-00-00 00:00:00',0,'',NULL,NULL,-1,-1,-1,-1,'503','gsm',0,0,0,0,0,0,0,0,0,0,1,1,1,-1);
+INSERT INTO `pkg_user` VALUES (1,1,1,NULL,NULL,NULL,'root','9f4ca770b638615ac5c3e0d2da16b77c80c2f2c6',0.0000,1,'0000-00-00 00:00:00','0000-00-00 00:00:00','0000-00-00 00:00:00',0,0,'','','','',NULL,'','','','','','','','0','',NULL,'',NULL,NULL,0,'0000-00-00 00:00:00',0,0,'en','','',NULL,10,0,0,534565,'21','0',1,0,0,0,0,'','0000-00-00 00:00:00',0,'',NULL,NULL,-1,-1,-1,-1,'503','gsm',0,0,0,0,0,0,0,0,0,0,1,1,1,-1,'','');
 /*!40000 ALTER TABLE `pkg_user` ENABLE KEYS */;
 UNLOCK TABLES;
 

@@ -249,6 +249,28 @@ Ext.define('MBilling.view.user.Form', {
                         flex: 1
                     },
                     items: [{
+                        name: 'telegram_id',
+                        fieldLabel: t('Telegram ID'),
+                        allowBlank: true,
+                        labelWidth: 145,
+                        maxLength: 20,
+                        regex: /^[0-9]+$/
+                    }, {
+                        name: 'telegram_username',
+                        fieldLabel: t('Telegram username'),
+                        allowBlank: true,
+                        maxLength: 33,
+                        regex: /^@?[a-zA-Z0-9_]{1,32}$/
+                    }]
+                }, {
+                    xtype: 'fieldcontainer',
+                    layout: 'hbox',
+                    defaults: {
+                        xtype: 'textfield',
+                        labelAlign: 'right',
+                        flex: 1
+                    },
+                    items: [{
                         name: 'email',
                         fieldLabel: t('Email'),
                         allowBlank: true,

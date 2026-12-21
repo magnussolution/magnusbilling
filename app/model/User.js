@@ -129,6 +129,12 @@ Ext.define('MBilling.model.User', {
         name: 'mobile',
         type: 'string'
     }, {
+        name: 'telegram_id',
+        type: 'string'
+    }, {
+        name: 'telegram_username',
+        type: 'string'
+    }, {
         name: 'email',
         type: 'string'
     }, {

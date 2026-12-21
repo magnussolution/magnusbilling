@@ -629,6 +629,8 @@ Locale.load({
     'Minutes': 'Minutos',
     'Misdialled trunk prefi': 'Misdialled trunk prefi',
     'Misdialled trunk prefix': 'Misdialled trunk prefix',
+    'Telegram ID': 'ID do Telegram',
+    'Telegram username': 'Usuário do Telegram',
     'Mobile': 'Celular',
     'Module': 'Módulo',
     'Modules': 'Módulos',
