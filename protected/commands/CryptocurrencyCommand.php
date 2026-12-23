@@ -32,21 +32,44 @@ class CryptocurrencyCommand extends CConsoleCommand
         $modelCryptocurrency = Cryptocurrency::model()->findAll('date > :key1 AND status = 1',
             [':key1' => date('Y-m-d')]);
 
+        $nanoDeposits = [];
         foreach ($modelCryptocurrency as $key => $payment) {
             $result = '';
             Yii::log(print_r($payment->getAttributes(), true), 'error');
 
-            echo "try get payments\n";
-            $command = 'python3.9 /var/www/html/mbilling/protected/commands/crypto.py ' . $modelMethodPay->client_id . ' ' . $modelMethodPay->client_secret . ' ' . $payment->currency . ' ' . $last_30_minutes;
-            //Yii::log($command, 'error');
-            exec($command, $result);
-            if ( ! isset($result[0])) {
-                $command = 'python3 /var/www/html/mbilling/protected/commands/crypto.py ' . $modelMethodPay->client_id . ' ' . $modelMethodPay->client_secret . ' ' . $payment->currency . ' ' . $last_30_minutes;
+            if (NanoPayment::isCurrency($payment->currency)) {
+                // Nano (XNO) is read from a public node, so it needs no Binance API key.
+                $address = NanoPayment::walletAddress($modelMethodPay->username, $payment->currency);
+                if ($address === null) {
+                    echo "No valid Nano address configured for " . $payment->currency . "\n";
+                    continue;
+                }
+                if (!isset($nanoDeposits[$address])) {
+                    try {
+                        $nanoDeposits[$address] = NanoPayment::deposits($address, $last_30_minutes);
+                    } catch (Exception $e) {
+                        Yii::log($e->getMessage(), 'error');
+                        $nanoDeposits[$address] = [];
+                    }
+                }
+                $result = $nanoDeposits[$address];
+            } else {
+                echo "try get payments\n";
+                $command = 'python3.9 /var/www/html/mbilling/protected/commands/crypto.py ' . $modelMethodPay->client_id . ' ' . $modelMethodPay->client_secret . ' ' . $payment->currency . ' ' . $last_30_minutes;
+                //Yii::log($command, 'error');
                 exec($command, $result);
+                if ( ! isset($result[0])) {
+                    $command = 'python3 /var/www/html/mbilling/protected/commands/crypto.py ' . $modelMethodPay->client_id . ' ' . $modelMethodPay->client_secret . ' ' . $payment->currency . ' ' . $last_30_minutes;
+                    exec($command, $result);
+                }
+                Yii::log(print_r($result, true), 'error');
+                $result = implode("\n", $result);
+                $result = json_decode($result);
             }
-            Yii::log(print_r($result, true), 'error');
-            $result = implode("\n", $result);
-            $result = json_decode($result);
+
+            if (!is_array($result)) {
+                continue;
+            }
 
             foreach ($result as $key => $value) {
 

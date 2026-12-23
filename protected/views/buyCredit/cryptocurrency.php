@@ -92,12 +92,20 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
     } else {
         $mb_credit = $_GET['amount'] + (rand(0, 10) / 10);
 
-        $url = 'https://api.coinconvert.net/convert/' . $MB_currency . '/' . $crypto . '?amount=' . $_GET['amount'];
+        if (NanoPayment::isCurrency($crypto)) {
+            $amountCrypto = NanoPayment::convert($MB_currency, $_GET['amount']);
+            if ($amountCrypto === null) {
+                echo '<br><center><font color=red>' . Yii::t('zii', 'Could not get the XNO price. Please try again in a few minutes.') . '</font></center>';
+                exit;
+            }
+        } else {
+            $url = 'https://api.coinconvert.net/convert/' . $MB_currency . '/' . $crypto . '?amount=' . $_GET['amount'];
 
-        $amountCrypto = file_get_contents($url);
-        $amountCrypto = json_decode($amountCrypto);
+            $amountCrypto = file_get_contents($url);
+            $amountCrypto = json_decode($amountCrypto);
 
-        $amountCrypto = $amountCrypto->$crypto;
+            $amountCrypto = $amountCrypto->$crypto;
+        }
 
         $amountCrypto = number_format($amountCrypto, 4) . rand(11, 99);
 

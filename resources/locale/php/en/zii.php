@@ -676,6 +676,7 @@ return array(
     'The originating user ended the call before it was answered.' => 'The originating user ended the call before it was answered.',
     'The failed CDR records the call result as Cancel.' => 'The failed CDR records the call result as Cancel.',
     'No trunk configuration change is indicated. Retry only if the caller did not intend to cancel the call.' => 'No trunk configuration change is indicated. Retry only if the caller did not intend to cancel the call.',
+    'Could not get the XNO price. Please try again in a few minutes.' => 'Could not get the XNO price. Please try again in a few minutes.',
 ) + (require dirname(__DIR__) . '/call_diagnostic_failures.php')
     + (require dirname(__DIR__) . '/call_diagnostic_pjsip_auth.php')
     + (require dirname(__DIR__) . '/call_diagnostic_register.php');

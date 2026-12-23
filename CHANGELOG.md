@@ -8,6 +8,14 @@ migration instructions remain authoritative for deployment.
 
 ### Added
 
+- The cryptocurrency payment method accepts Nano (XNO) without an exchange
+  account. Add a wallet line such as `XNO(NANO)=>nano_...` to the method's
+  wallet list. The price comes from CoinGecko in the user's currency, and the
+  `cryptocurrency` cron confirms the payment by reading the address from a
+  public Nano node (`https://node.somenano.com/proxy`) instead of the Binance
+  deposit history, so no Binance API key is needed for XNO. Nano has no
+  network fees, so the exact amount shown is the amount the address receives.
+
 - Users > Personal data now accepts optional Telegram ID and username fields.
   Authorized `POST /index.php/user/read` responses include `telegram_id` and
   `telegram_username` as strings in each row. Use digits for the ID and a

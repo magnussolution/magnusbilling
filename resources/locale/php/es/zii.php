@@ -1476,6 +1476,7 @@ return array(
     'The originating user ended the call before it was answered.' => 'El usuario que originó la llamada colgó antes de que fuera atendida.',
     'The failed CDR records the call result as Cancel.' => 'El CDR fallido registra el resultado de la llamada como Cancelada.',
     'No trunk configuration change is indicated. Retry only if the caller did not intend to cancel the call.' => 'No se indica ningún cambio en la troncal. Reintente solo si el usuario no pretendía cancelar la llamada.',
+    'Could not get the XNO price. Please try again in a few minutes.' => 'No se pudo obtener el precio de XNO. Inténtelo de nuevo en unos minutos.',
 ) + (require dirname(__DIR__) . '/call_diagnostic_failures.php')
     + (require dirname(__DIR__) . '/call_diagnostic_pjsip_auth.php')
     + (require dirname(__DIR__) . '/call_diagnostic_register.php');
