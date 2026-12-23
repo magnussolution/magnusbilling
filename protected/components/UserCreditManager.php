@@ -90,6 +90,14 @@ class UserCreditManager
             throw new CHttpException(500, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
         }
 
+        self::notifyConfirmedPayment($refill, $description);
+        return true;
+    }
+
+    public static function notifyConfirmedPayment($refill, $description)
+    {
+        $id = $refill->id_user;
+        $amount = $refill->credit;
         try {
             $mail = new Mail(Mail::$TYPE_REFILL, $id);
             $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
@@ -104,7 +112,6 @@ class UserCreditManager
         } catch (Throwable $e) {
             Yii::log('Service processing failed for refill ' . $refill->id, 'error');
         }
-        return true;
     }
 
     public static function releaseUserCredit($id_user, $credit, $description, $paymount_type = 1, $code = 0)

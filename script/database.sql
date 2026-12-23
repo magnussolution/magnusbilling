@@ -1900,6 +1900,22 @@ SELECT 1, 'proxypay', 'ProxyPay (Multicaixa)', 'Global', 0, 0, '', '', '', 0, 50
 UNLOCK TABLES;
 
 --
+CREATE TABLE IF NOT EXISTS `pkg_nano_payment` (
+  `order_id` CHAR(32) NOT NULL PRIMARY KEY,
+  `id_method` INT NOT NULL,
+  `id_user` INT NOT NULL,
+  `owner_id` INT NOT NULL,
+  `address` CHAR(65) NOT NULL,
+  `credit` DECIMAL(15,8) NOT NULL,
+  `micro_xno` BIGINT UNSIGNED NOT NULL,
+  `created_at` BIGINT NOT NULL,
+  `reserved` TINYINT NULL,
+  `send_hash` CHAR(64) NULL,
+  UNIQUE KEY `nano_amount` (`address`, `micro_xno`, `reserved`),
+  UNIQUE KEY `nano_transfer` (`send_hash`),
+  KEY `nano_pending` (`reserved`, `created_at`)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `pkg_proxypay_payment` (
   `order_id` CHAR(32) NOT NULL PRIMARY KEY,
   `id_method` INT NOT NULL,

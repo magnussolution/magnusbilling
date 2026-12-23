@@ -31,7 +31,7 @@ $send = str_repeat('A', 64);
 $legacy = str_repeat('b', 64);
 $history = ['history' => [
     ['type' => 'state', 'subtype' => 'receive', 'link' => $send, 'amount' => '6802712000000000000000000000000', 'local_timestamp' => '1766500000', 'confirmed' => 'true'],
-    ['type' => 'receive', 'source' => $legacy, 'amount' => '1000000000000000000000000000000', 'local_timestamp' => '1766500100'],
+    ['type' => 'receive', 'source' => $legacy, 'amount' => '1000000000000000000000000000000', 'local_timestamp' => '1766500100', 'confirmed' => 'true'],
     ['type' => 'state', 'subtype' => 'send', 'link' => str_repeat('C', 64), 'amount' => '5', 'local_timestamp' => '1766500200', 'confirmed' => 'true'],
     ['type' => 'state', 'subtype' => 'receive', 'link' => str_repeat('D', 64), 'amount' => '5', 'local_timestamp' => '1766500300', 'confirmed' => 'false'],
 ]];
@@ -42,11 +42,18 @@ checkNano(NanoPayment::parseHistory(['history' => '']) === [], 'a new account ha
 
 $a = str_repeat('1', 64);
 $b = str_repeat('2', 64);
-$receivable = ['blocks' => [$a => ['amount' => '2500000000000000000000000000000', 'source' => $address], $b => ['amount' => '1', 'source' => $address]]];
-$info = ['blocks' => [$a => ['local_timestamp' => '1766500400', 'confirmed' => 'true'], $b => ['local_timestamp' => '1766500500', 'confirmed' => 'false']]];
-$pending = NanoPayment::parseReceivable($receivable, $info);
-checkNano(count($pending) === 1 && $pending[0]->txId === $a && $pending[0]->amount === '2.500000' && $pending[0]->insertTime === 1766500400000, 'receivable send parsed, unconfirmed skipped');
-checkNano(NanoPayment::parseReceivable(['blocks' => ''], []) === [], 'an empty account has "blocks": ""');
+$block = ['local_timestamp' => '1766500400', 'confirmed' => 'true', 'amount' => '2500000000000000000000000000000',
+    'subtype' => 'send', 'contents' => ['link_as_account' => $address]];
+$info = ['blocks' => [$a => $block, $b => ['confirmed' => 'false'] + $block]];
+$pending = NanoPayment::confirmedSends($address, [$a, $b], $info);
+checkNano(count($pending) === 1 && $pending[0]->txId === $a && $pending[0]->amount === '2.500000' && $pending[0]->insertTime === 1766500400000, 'confirmed send timestamp and amount');
+checkNano(NanoPayment::confirmedSends($address, [], []) === [], 'empty account');
+foreach ([['contents'=>[]], ['subtype'=>'receive'], ['confirmed'=>null], ['local_timestamp'=>time()+3600],
+    ['amount'=>'2500000000000000000000000000001']] as $change) {
+    checkNano(!NanoPayment::confirmedSends($address, [$a], ['blocks'=>[$a=>$change + $block]]), 'reject invalid ' . key($change));
+}
+unset($history['history'][0]['confirmed']);
+checkNano(count(NanoPayment::parseHistory($history)) === 1, 'missing confirmation rejected');
 
 $recent = NanoPayment::since(array_merge($parsed, $pending), 1766500050);
 checkNano(count($recent) === 2 && $recent[0]->txId === strtoupper($legacy) && $recent[1]->txId === $a, 'only deposits inside the 30-minute window');

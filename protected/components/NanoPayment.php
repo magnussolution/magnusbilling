@@ -7,8 +7,8 @@
  * public RPC tells us every payment to the address. Each deposit is returned in the shape
  * CryptocurrencyCommand already matches (amount, txId, coin, insertTime).
  *
- * 1 XNO = 10^30 raw. Amounts are cut to 6 decimals, the precision the payment page asks for,
- * by string slicing, so no bcmath or gmp is needed.
+ * 1 XNO = 10^30 raw. Only exact six-decimal amounts qualify for automatic settlement,
+ * using decimal strings to avoid rounding.
  */
 class NanoPayment
 {
@@ -34,7 +34,7 @@ class NanoPayment
             $data = explode('=>', $wallet, 2);
             if (count($data) === 2 && trim($data[0]) === trim((string) $currency)) {
                 $address = trim($data[1]);
-                return self::isAddress($address) ? $address : null;
+                return self::isAddress($address) ? preg_replace('/^xrb_/', 'nano_', $address) : null;
             }
         }
         return null;
@@ -59,7 +59,7 @@ class NanoPayment
         $history = isset($response['history']) && is_array($response['history']) ? $response['history'] : [];
         $deposits = [];
         foreach ($history as $block) {
-            if (!is_array($block) || (isset($block['confirmed']) && $block['confirmed'] !== 'true')) {
+            if (!is_array($block) || ($block['confirmed'] ?? null) !== 'true') {
                 continue;
             }
             $type = isset($block['type']) ? $block['type'] : '';
@@ -80,19 +80,21 @@ class NanoPayment
         return $deposits;
     }
 
-    /** Sends not pocketed yet, from `receivable` with `source: true`, timed by `blocks_info`. */
-    public static function parseReceivable($receivable, $blocksInfo)
+    // The receive timestamp can be much later than the original transfer.
+    // Always resolve the send block, including for already pocketed funds.
+    public static function confirmedSends($address, $hashes, $response)
     {
-        $blocks = isset($receivable['blocks']) && is_array($receivable['blocks']) ? $receivable['blocks'] : [];
-        $info = isset($blocksInfo['blocks']) && is_array($blocksInfo['blocks']) ? $blocksInfo['blocks'] : [];
         $deposits = [];
-        foreach ($blocks as $hash => $entry) {
-            $details = isset($info[$hash]) ? $info[$hash] : [];
-            if (!isset($details['confirmed']) || $details['confirmed'] !== 'true') {
+        foreach ($hashes as $hash) {
+            $block = $response['blocks'][$hash] ?? [];
+            $contents = $block['contents'] ?? [];
+            $destination = $contents['link_as_account'] ?? $contents['destination'] ?? '';
+            if (($block['confirmed'] ?? null) !== 'true'
+                || ($block['subtype'] ?? $contents['type'] ?? '') !== 'send'
+                || !is_string($destination) || preg_replace('/^xrb_/', 'nano_', $destination) !== $address) {
                 continue;
             }
-            $amount = is_array($entry) ? (isset($entry['amount']) ? $entry['amount'] : '0') : $entry;
-            $deposit = self::deposit($hash, $amount, isset($details['local_timestamp']) ? $details['local_timestamp'] : 0);
+            $deposit = self::deposit($hash, $block['amount'] ?? '', $block['local_timestamp'] ?? 0);
             if ($deposit) {
                 $deposits[] = $deposit;
             }
@@ -100,21 +102,24 @@ class NanoPayment
         return $deposits;
     }
 
-    /**
-     * Confirmed deposits to $address made at or after $since (unix seconds), newest first.
-     * The txId is the sender's send-block hash, the same before and after the wallet pockets it.
-     */
     public static function deposits($address, $since, $rpcUrl = self::DEFAULT_RPC)
     {
-        $deposits = self::parseHistory(self::rpc($rpcUrl, [
+        $history = self::rpc($rpcUrl, [
             'action' => 'account_history', 'account' => $address, 'count' => '100', 'raw' => 'true',
-        ]));
-        $receivable = self::rpc($rpcUrl, [
+        ]);
+        $hashes = array_column(self::parseHistory($history), 'txId');
+        $pending = self::rpc($rpcUrl, [
             'action' => 'receivable', 'account' => $address, 'count' => '100', 'source' => 'true',
         ]);
-        if (isset($receivable['blocks']) && is_array($receivable['blocks']) && $receivable['blocks']) {
-            $blocksInfo = self::rpc($rpcUrl, ['action' => 'blocks_info', 'hashes' => array_keys($receivable['blocks'])]);
-            $deposits = array_merge($deposits, self::parseReceivable($receivable, $blocksInfo));
+        foreach (array_keys((array) ($pending['blocks'] ?? [])) as $hash) {
+            if (preg_match('/^[0-9A-F]{64}$/iD', $hash)) {
+                $hashes[] = strtoupper($hash);
+            }
+        }
+        $deposits = [];
+        foreach (array_chunk(array_unique($hashes), 100) as $batch) {
+            $info = self::rpc($rpcUrl, ['action' => 'blocks_info', 'json_block' => 'true', 'hashes' => $batch]);
+            $deposits = array_merge($deposits, self::confirmedSends($address, $batch, $info));
         }
         return self::since($deposits, $since);
     }
@@ -143,13 +148,18 @@ class NanoPayment
             CURLOPT_USERAGENT => self::USER_AGENT, // CoinGecko answers 403 without one
         ]);
         $body = json_decode((string) curl_exec($curl), true);
-        $price = isset($body['nano'][$fiat]) ? (float) $body['nano'][$fiat] : 0.0;
+        $price = $body['nano'][$fiat] ?? null;
+        if (curl_getinfo($curl, CURLINFO_HTTP_CODE) !== 200 || !is_numeric($price) || !is_finite((float) $price)) {
+            return null;
+        }
         return $price > 0 ? (float) $amount / $price : null;
     }
 
     private static function deposit($hash, $raw, $time)
     {
-        if (!preg_match('/^[0-9A-F]{64}$/iD', (string) $hash)) {
+        if (!is_string($hash) || !preg_match('/^[0-9A-F]{64}$/iD', $hash)
+            || !is_string($raw) || !preg_match('/^[1-9][0-9]{0,14}0{24}$/D', $raw)
+            || !ctype_digit((string) $time) || $time <= 0 || $time > time()) {
             return null;
         }
         return (object) [
@@ -173,6 +183,9 @@ class NanoPayment
         $response = curl_exec($curl);
         $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
         $data = json_decode((string) $response, true);
+        if (($data['error'] ?? '') === 'Account not found' && $body['action'] === 'account_history') {
+            return [];
+        }
         if ($status !== 200 || !is_array($data) || isset($data['error'])) {
             throw new RuntimeException('Nano RPC ' . $body['action'] . ' failed (HTTP ' . $status . ')');
         }
