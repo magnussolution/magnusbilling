@@ -43,6 +43,7 @@ Locale.load({
     "Payment reference": "Zahlungsreferenz",
     "Generate reference": "Referenz erstellen",
     "Reference expired": "Referenz abgelaufen",
+    "Could not get the XNO price. Please try again in a few minutes.": "Der XNO-Kurs konnte nicht abgerufen werden. Bitte versuchen Sie es in einigen Minuten erneut.",
     "Could not create the payment reference.": "Die Zahlungsreferenz konnte nicht erstellt werden.",
     "ProxyPay requires AOA as the system currency.": "ProxyPay erfordert AOA als Systemwährung.",
     "API Key": "API-Schlüssel",

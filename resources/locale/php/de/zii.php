@@ -109,4 +109,5 @@ return array(
     'Unable to validate registration. Try again.' => 'Die Registrierung konnte nicht validiert werden. Versuchen Sie es erneut.',
     'Check the registration fields before enabling Register.' => 'Überprüfen Sie die Registrierungsfelder, bevor Sie Trunk registrieren aktivieren.',
     'Register trunk' => 'Trunk registrieren',
+    'Could not get the XNO price. Please try again in a few minutes.' => 'Der XNO-Kurs konnte nicht abgerufen werden. Bitte versuchen Sie es in einigen Minuten erneut.',
 );

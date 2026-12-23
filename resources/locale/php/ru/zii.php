@@ -477,6 +477,7 @@ return array(
         'The originating user ended the call before it was answered.' => 'Инициировавший вызов пользователь завершил его до ответа.',
         'The failed CDR records the call result as Cancel.' => 'CDR неудачного вызова содержит результат «Отменён».',
         'No trunk configuration change is indicated. Retry only if the caller did not intend to cancel the call.' => 'Изменение настроек транка не требуется. Повторите вызов, только если пользователь не намеревался его отменять.',
+        'Could not get the XNO price. Please try again in a few minutes.' => 'Не удалось получить курс XNO. Попробуйте ещё раз через несколько минут.',
 ) + (require dirname(__DIR__) . '/call_diagnostic_failures.php')
         + (require dirname(__DIR__) . '/call_diagnostic_pjsip_auth.php')
         + (require dirname(__DIR__) . '/call_diagnostic_register.php');

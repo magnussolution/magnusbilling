@@ -28,12 +28,17 @@ class CryptocurrencyCommand extends CConsoleCommand
             exit;
         }
 
+        (new NanoCheckout())->processPending();
+
         $last_30_minutes     = time() - 1800;
         $modelCryptocurrency = Cryptocurrency::model()->findAll('date > :key1 AND status = 1',
             [':key1' => date('Y-m-d')]);
 
         foreach ($modelCryptocurrency as $key => $payment) {
-            $result = '';
+            if (NanoPayment::isCurrency($payment->currency)) {
+                continue;
+            }
+            $result = [];
             Yii::log(print_r($payment->getAttributes(), true), 'error');
 
             echo "try get payments\n";
@@ -48,6 +53,9 @@ class CryptocurrencyCommand extends CConsoleCommand
             $result = implode("\n", $result);
             $result = json_decode($result);
 
+            if (!is_array($result)) {
+                continue;
+            }
             foreach ($result as $key => $value) {
 
                 if ($value->amount == $payment->amountCrypto) {

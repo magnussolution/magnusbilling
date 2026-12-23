@@ -1,6 +1,6 @@
 <?php header('Content-type: text/html; charset=utf-8'); ?>
 <script>
-    window.setTimeout(function() {
+    const refreshPayment = window.setTimeout(function() {
         window.location.reload();
     }, 10000);
 </script>
@@ -28,7 +28,7 @@
 
 $wallets = explode('|', $modelMethodPay->username);
 
-if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
+if (!isset($_GET['network']) || $_GET['network'] === '') {
 
 ?>
 
@@ -41,11 +41,11 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
                         <select style="width: 100%" name="network" id="network">
                             <option value="">SELECT THE CURRENCY AND NETWORK</option>
                             <?php foreach ($wallets as $key => $wallet): ?>
-                                <option value="<?php echo $key ?>"><?php echo $wallet ?></option>
+                                <option value="<?php echo $key ?>"><?php echo CHtml::encode($wallet) ?></option>
                             <?php endforeach; ?>
                         </select>
-                        <input type='hidden' name='amount' value='<?php echo $_GET['amount'] ?>' />
-                        <input type='hidden' name='id_method' value='<?php echo $_GET['id_method'] ?>' />
+                        <input type='hidden' name='amount' value='<?php echo CHtml::encode($_GET['amount']) ?>' />
+                        <input type='hidden' name='id_method' value='<?php echo (int) $_GET['id_method'] ?>' />
                         <br> <br>
                         <input type="submit" value="Confirm">
                     </table>
@@ -58,9 +58,13 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
 
 } else {
 
-    $data    = explode('=>', $wallets[$_GET['network']]);
-    $address = $data[1];
-    $crypto  = strtoupper(strtok($data[0], '('));
+    if (!is_string($_GET['network']) || !isset($wallets[$_GET['network']])
+        || strpos($wallets[$_GET['network']], '=>') === false) {
+        throw new CHttpException(400, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+    }
+    $data = explode('=>', $wallets[$_GET['network']], 2);
+    $address = trim($data[1]);
+    $crypto = strtoupper(trim(strtok($data[0], '(')));
     $network = trim(strtok(''), '()');
 
     if (Yii::app()->session['currency'] == 'U$S' || Yii::app()->session['currency'] == '$') {
@@ -75,7 +79,20 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
         $MB_currency = Yii::app()->session['currency'];
     }
 
-    if (isset($_SESSION[$crypto]) && $_SESSION[$crypto] == $_GET['amount'] && isset($_SESSION['modelCryptocurrency_id'])) {
+    if (NanoPayment::isCurrency($crypto)) {
+        $order = (new NanoCheckout())->checkout($modelMethodPay, $modelUser, trim($data[0]),
+            $MB_currency, $_GET['amount'], $_SESSION['nano_orders']);
+        if ($order['send_hash'] !== null) {
+            echo '<script>clearTimeout(refreshPayment)</script><center>' . Yii::t('zii', 'Credit added') . '</center>';
+            return;
+        }
+        if ($order['created_at'] + NanoCheckout::WINDOW < time()) {
+            echo '<script>clearTimeout(refreshPayment)</script><center>' . Yii::t('zii', 'Reference expired') . '</center>';
+            return;
+        }
+        $address = $order['address'];
+        $amountCrypto = NanoCheckout::formatAmount($order['micro_xno']);
+    } elseif (isset($_SESSION[$crypto]) && $_SESSION[$crypto] == $_GET['amount'] && isset($_SESSION['modelCryptocurrency_id'])) {
 
         $amountCrypto        = $_SESSION['amountCrypto'];
         $modelCryptocurrency = Cryptocurrency::model()->find(
@@ -154,10 +171,10 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
                         </tr>
                         <tr>
                             <td width="350">
-                                <p style="text-align: right;"><b><?php echo strtoupper($MB_currency) ?> Credit: &nbsp;</b></p>
+                                <p style="text-align: right;"><b><?php echo CHtml::encode(strtoupper($MB_currency)) ?> Credit: &nbsp;</b></p>
                             </td>
                             <td width="400">
-                                <p style="text-align: left;"><?php echo strtoupper($MB_currency) ?> <?php echo number_format($_GET['amount'], 2) ?></p>
+                                <p style="text-align: left;"><?php echo CHtml::encode(strtoupper($MB_currency)) ?> <?php echo number_format($_GET['amount'], 2) ?></p>
                             </td>
                         </tr>
                         <tr>
@@ -166,7 +183,7 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
                             </td>
                             <td width="400">
                                 <p style="text-align: left;">
-                                    <font color=red><?php echo $crypto ?> <?php echo $amountCrypto ?></font>
+                                    <font color=red><?php echo CHtml::encode($crypto) ?> <?php echo CHtml::encode($amountCrypto) ?></font>
                                 </p>
                             </td>
                         </tr>
@@ -175,7 +192,7 @@ if (! isset($_GET['network']) || ! strlen($_GET['network'])) {
                                 <p style="text-align: right;"><b>Crypto Network: &nbsp;</b></p>
                             </td>
                             <td width="400">
-                                <p style="text-align: left;"><?php echo $network ?> </p>
+                                <p style="text-align: left;"><?php echo CHtml::encode($network) ?> </p>
                             </td>
                         </tr>
                         <tr>
