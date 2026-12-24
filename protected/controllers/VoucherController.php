@@ -52,11 +52,35 @@ class VoucherController extends Controller
     {
 
         if (Yii::app()->session['isClient']) {
+            $idUser = (int) Yii::app()->session['id_user'];
+
+            if (! $this->checkVoucherRateLimit($idUser)) {
+                $this->success = false;
+                $this->msg     = Yii::t('zii', 'Too many attempts. Please wait before trying again.');
+                $this->nameMsg = 'errors';
+                echo json_encode([
+                    $this->nameSuccess => $this->success,
+                    $this->nameMsg     => $this->msg,
+                ]);
+                exit;
+            }
+
             $values = $this->getAttributesRequest();
+
+            if (! isset($values['voucher']) || trim($values['voucher']) === '') {
+                $this->success = false;
+                $this->msg     = Yii::t('zii', 'Voucher inexistente or already used');
+                $this->nameMsg = 'errors';
+                echo json_encode([
+                    $this->nameSuccess => $this->success,
+                    $this->nameMsg     => $this->msg,
+                ]);
+                exit;
+            }
 
             $modelVoucher = $this->redeemVoucherAtomically(
                 $values['voucher'],
-                (int) Yii::app()->session['id_user']
+                $idUser
             );
 
             if (isset($modelVoucher->id)) {
@@ -112,6 +136,34 @@ class VoucherController extends Controller
         }
     }
 
+    /**
+     * Limita as tentativas de resgate por conta cliente: maximo de 10
+     * tentativas por janela de 60 segundos, por usuario, via sessao.
+     *
+     * @param int $idUser
+     * @return bool true se dentro do limite.
+     */
+    protected function checkVoucherRateLimit($idUser)
+    {
+        $maxAttempts = 10;
+        $window      = 60;
+        $key         = 'voucher_redemption_attempts_' . $idUser;
+
+        $data = Yii::app()->session[$key];
+        if (! is_array($data) || ! isset($data['count'], $data['start'])) {
+            $data = ['count' => 0, 'start' => time()];
+        }
+
+        if (time() - $data['start'] >= $window) {
+            $data = ['count' => 0, 'start' => time()];
+        }
+
+        $data['count']++;
+        Yii::app()->session[$key] = $data;
+
+        return $data['count'] <= $maxAttempts;
+    }
+
     protected function redeemVoucherAtomically($voucher, $idUser)
     {
         $transaction = Yii::app()->db->beginTransaction();
@@ -120,12 +172,13 @@ class VoucherController extends Controller
             $usedAt = date('Y-m-d H:i:s');
             $sql    = 'UPDATE pkg_voucher SET id_user = :idUser, used = 1, usedate = :usedAt '
                 . 'WHERE id_user IS NULL AND voucher = :voucher AND used = 0 '
-                . 'AND usedate = :unusedAt';
+                . "AND usedate = '0000-00-00 00:00:00' "
+                . "AND (expirationdate IS NULL OR expirationdate = '0000-00-00 00:00:00' OR expirationdate >= :now)";
             $command = Yii::app()->db->createCommand($sql);
             $command->bindValue(':idUser', (int) $idUser, PDO::PARAM_INT);
             $command->bindValue(':usedAt', $usedAt, PDO::PARAM_STR);
             $command->bindValue(':voucher', $voucher, PDO::PARAM_STR);
-            $command->bindValue(':unusedAt', '0000-00-00 00:00:00', PDO::PARAM_STR);
+            $command->bindValue(':now', $usedAt, PDO::PARAM_STR);
 
             if ($command->execute() !== 1) {
                 $transaction->rollBack();
@@ -187,14 +240,15 @@ class VoucherController extends Controller
     {
         $existsVoucher = true;
         while ($existsVoucher) {
-            $randVoucher = Util::generatePassword(6, false, false, true, false);
-            $sql         = "SELECT count(id) FROM pkg_voucher WHERE voucher LIKE :randVoucher
-                OR (SELECT count(id) FROM pkg_user WHERE callingcard_pin LIKE :randVoucher) > 0";
+            $randVoucher = Util::generateVoucherCode();
+            $sql         = "SELECT count(id) FROM pkg_voucher
+                WHERE BINARY voucher = :randVoucher
+                OR (SELECT count(id) FROM pkg_user WHERE BINARY callingcard_pin = :randVoucher) > 0";
             $command = Yii::app()->db->createCommand($sql);
             $command->bindValue(":randVoucher", $randVoucher, PDO::PARAM_STR);
-            $countVoucher = $command->queryAll();
+            $countVoucher = (int) $command->queryScalar();
 
-            if (count($countVoucher) > 0) {
+            if ($countVoucher === 0) {
                 $existsVoucher = false;
                 break;
             }

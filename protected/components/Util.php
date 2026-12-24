@@ -116,14 +116,14 @@ class Util
     {
         $existsVoucher = true;
         while ($existsVoucher) {
-            $randVoucher = Util::generatePassword(6, false, false, true, false);
+            $randVoucher = Util::generateVoucherCode();
             $sql         = "SELECT count(id) FROM pkg_voucher
-            WHERE voucher LIKE :randVoucher OR (SELECT count(id) FROM pkg_user WHERE callingcard_pin LIKE :randVoucher) > 0";
+            WHERE BINARY voucher = :randVoucher OR (SELECT count(id) FROM pkg_user WHERE BINARY callingcard_pin = :randVoucher) > 0";
             $command = Yii::app()->db->createCommand($sql);
             $command->bindValue(":randVoucher", $randVoucher, PDO::PARAM_STR);
-            $countVoucher = $command->queryAll();
+            $countVoucher = (int) $command->queryScalar();
 
-            if (count($countVoucher) > 0) {
+            if ($countVoucher === 0) {
                 $existsVoucher = false;
                 break;
             }
@@ -166,12 +166,28 @@ class Util
         $base .= ($numeros) ? $numer : '';
         $base .= ($codigos) ? $codig : '';
 
-        srand((float) microtime() * 10000000);
         $password = '';
         for ($i = 0; $i < $tamanho; $i++) {
-            $password .= substr($base, rand(0, strlen($base) - 1), 1);
+            $password .= $base[random_int(0, strlen($base) - 1)];
         }
 
+        return $password;
+    }
+
+    /**
+     * Gera um codigo de voucher criptograficamente seguro.
+     * Alfabeto sem caracteres ambiguos (0/O, 1/I/l) para leitura humana.
+     *
+     * @param int $tamanho comprimento do codigo (padrao 10 => ~31^10 espaco).
+     * @return string
+     */
+    public static function generateVoucherCode($tamanho = 10)
+    {
+        $base     = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+        $password = '';
+        for ($i = 0; $i < $tamanho; $i++) {
+            $password .= $base[random_int(0, strlen($base) - 1)];
+        }
         return $password;
     }
 
