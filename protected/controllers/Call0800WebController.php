@@ -1,6 +1,4 @@
 <?php
-header('Access-Control-Allow-Origin: *');
-header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept");
 /**
  * Acoes do modulo "Call".
  *
@@ -25,69 +23,74 @@ header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Ac
 class Call0800WebController extends Controller
 {
 
+    public function authorizedNoSession($value = false)
+    {
+        // Only the separate callback action authenticates with its own credentials.
+        return $this->actionName === 'callback' && ! isset($_GET[Yii::app()->urlManager->routeVar]);
+    }
+
     public function actionIndex()
     {
-
-        Yii::app()->setLanguage($this->config['global']['base_language']);
-
-        if (! isset($_REQUEST['number'])) {
-
-            $this->render('index', [
-                'send' => false,
-            ]);
-        } else {
-
-            $destination = isset($_REQUEST['number']) ? $this->getDialableValue($_REQUEST['number']) : '';
-            $user        = isset($_GET['user']) ? $this->getIdentifierValue($_GET['user']) : '';
-
-            $model = Sip::model()->find("name = :user", [':user' => $user]);
-
-            if (! isset($model->id)) {
-
-                $model = Iax::model()->find("name = :user", [':user' => $user]);
-                if (! isset($model->id)) {
-                    $error_msg = Yii::t('zii', 'Error : User no Found!');
-                    echo $error_msg;
-                    exit;
-                } else {
-                    $type = 'IAX2';
-                }
-            } else {
-                $type = 'PJSIP';
-            }
-
-            $dialstr = $type . '/' . $model->name;
-
-            $callerid = $this->getCallFileValue($model->callerid);
-            if (isset($_GET['callerid'])) {
-                $callerid = $this->getCallerIdValue($_GET['callerid']);
-            }
-
-            $variables = [
-                'IDUSER' => $model->id_user,
-                'SECCALL' => $destination,
-            ];
-            if (isset($_GET['max_duration'])) {
-                $variables['TIMEOUT(absolute)'] = $this->getCallFileDuration($_GET['max_duration']);
-            }
-
-            $call = AsteriskAccess::buildCallFile([
-                'Channel'   => $dialstr,
-                'Callerid'  => $callerid,
-                'Context'   => 'billing',
-                'Extension' => $user,
-                'Priority'  => 1,
-            ], $variables);
-            AsteriskAccess::generateCallFile($call);
-
-            $this->render('index', [
-                'send' => true,
-            ]);
+        $session = Yii::app()->session;
+        $ownerId = (int) $session['id_user'];
+        if (! $session['logged'] || $ownerId < 1) {
+            throw new CHttpException(403, Yii::t('zii', 'Access denied.'));
         }
+
+        $request = Yii::app()->request;
+        if (! $request->isPostRequest) {
+            if ($request->requestType !== 'GET' || isset($_GET['number'])) {
+                throw new CHttpException(405, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+            }
+        } else {
+            $token = $_POST[$request->csrfTokenName] ?? null;
+            if (! is_string($token) || ! hash_equals($request->getCsrfToken(), $token)) {
+                throw new CHttpException(403, Yii::t('zii', 'Access denied.'));
+            }
+        }
+
+        $input = $request->isPostRequest ? $_POST : $_GET;
+        $user = $this->getIdentifierValue($input['user'] ?? '');
+        $condition = 'name = :user AND id_user = :owner';
+        $params = [':user' => $user, ':owner' => $ownerId];
+        $model = Sip::model()->find($condition, $params);
+        $type = 'PJSIP';
+        if (! isset($model->id)) {
+            $model = Iax::model()->find($condition, $params);
+            $type = 'IAX2';
+        }
+        if (! isset($model->id) || (int) ($model->idUser->active ?? 0) !== 1) {
+            throw new CHttpException(403, Yii::t('zii', 'Access denied.'));
+        }
+
+        if (! $request->isPostRequest) {
+            header('X-Frame-Options: SAMEORIGIN');
+            header('Cache-Control: no-store');
+            $this->render('index', ['send' => false, 'user' => $model->name]);
+            return;
+        }
+
+        $destination = $this->getDialableValue($_POST['number'] ?? '');
+        $extension = $this->getIdentifierValue($model->name);
+        $call = AsteriskAccess::buildCallFile([
+            'Channel'   => $type . '/' . $extension,
+            'Callerid'  => $this->getCallFileValue($model->callerid ?? ''),
+            'Context'   => 'billing',
+            'Extension' => $extension,
+            'Priority'  => 1,
+        ], [
+            'IDUSER'  => $ownerId,
+            'SECCALL' => $destination,
+        ]);
+        AsteriskAccess::generateCallFile($call);
+        $this->render('index', ['send' => true]);
     }
 
     private function getCallFileValue($value)
     {
+        if (! is_scalar($value)) {
+            throw new CHttpException(400, Yii::t('zii', 'Invalid request parameters. Check the submitted values.'));
+        }
         try {
             return AsteriskAccess::callFileValue($value);
         } catch (InvalidArgumentException $exception) {
@@ -141,8 +144,6 @@ class Call0800WebController extends Controller
         if (isset($_GET['l'])) {
 
             $data = explode('|', $this->getCallFileValue($_GET['l']));
-
-            Yii::log(print_r($data, true), 'error');
 
             if (! isset($data[2])) {
                 echo 'Your number is required';
@@ -326,33 +327,3 @@ class Call0800WebController extends Controller
         }
     }
 }
-
-/*
-<script type="text/javascript" src="https://ajax.googleapis.com/ajax/libs/jquery/1.7.2/jquery.min.js"></script>
-<script type="text/javascript">
-function submitForm() {
-var number = document.getElementById('number').value;
-var user = document.getElementById('user').value;
-if (number == '') {
-alert('Numero invalido');
-exit;
-}
-$.ajax({
-type: "GET",
-url: "http://ip/mbilling/index.php/callFree?user="+user+"&number="+number,
-success: function(returnValue){
-alert("Su telefono va llamar");
-},
-error: function(request,error) {
-alert("error");
-}
-});
-}
-</script>
-<form method='GET' >
-<input name="number" type="text" class="input" id="number" size="10" style="font-family: 'Handlee', cursive" />
-<input type="hidden" name="user" id='user' value="prueba">
-<input name="button" type="button" value="Ll&aacute;mame" onclick="return submitForm();">
-</form>
-
- */

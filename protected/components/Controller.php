@@ -49,7 +49,6 @@ class Controller extends BaseController
             'asteriskDialplan',
             'asteriskFiles',
             'signup',
-            'call0800Web',
             'ata',
             'buyCredit',
             'callApp',

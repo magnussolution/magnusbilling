@@ -25,7 +25,8 @@
 
             <div class="linha1">Click To Call</div>
             <p style="text-align: center; width: 100%"><img src="/mbilling/resources/images/Click-to-Call.png" /></p>
-            <form method='POST'>
+            <?php echo CHtml::beginForm(['call0800Web/index'], 'post'); ?>
+            <?php echo CHtml::hiddenField('user', $user); ?>
                 <div class="linha2" id="linha2">
                 <div class="col1">&nbsp;&nbsp;&nbsp;<?php echo Yii::t('zii', 'Your number') ?></div>
                 <div class="col2">
@@ -36,7 +37,7 @@
                 <div class="linha4">
                 <input type="submit" value="                                             <?php echo Yii::t('zii', 'Call Me') ?>" style="width: 100px; height: 30px; cursor: pointer" />
                 </div>
-            </form>
+            <?php echo CHtml::endForm(); ?>
         </div>
 
 <?php else: ?>
