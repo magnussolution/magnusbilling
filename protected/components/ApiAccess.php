@@ -74,7 +74,7 @@ class ApiAccess
                 $this->checkPermissions($modelApi);
 
                 if (isset($_POST['createUser'])) {
-                    $this->createUser($baseController);
+                    $this->createUser($baseController, $modelUser);
                     exit;
                 }
                 if ($_POST['action'] == 'save') {
@@ -173,7 +173,9 @@ class ApiAccess
     private function checkPermissions($modelApi)
     {
 
-        if ($_POST['action'] == 'save' && $_POST['id'] == 0) {
+        if (isset($_POST['createUser'])) {
+            $action = 'c';
+        } else if ($_POST['action'] == 'save' && $_POST['id'] == 0) {
             $action = 'c';
         } else if ($_POST['action'] == 'read') {
             $action = 'r';
@@ -203,12 +205,69 @@ class ApiAccess
 
     }
 
-    private function createUser($baseController)
+    private function createUser($baseController, $owner)
     {
+        // This shortcut runs before the API session is populated.
+        $type = (int) ($owner->idGroup->id_user_type ?? 0);
+        if ((int) $owner->active !== 1 || ! in_array($type, [1, 2], true)) {
+            return $baseController->sendError('Access denied.', [], 403);
+        }
+        $modules = GroupModule::model()->getGroupModule($owner->id_group, false, $owner->id);
+        $actions = $baseController->getActions($modules);
+        if (strpos($actions['user'] ?? '', 'c') === false) {
+            return $baseController->sendError('Access denied.', [], 403);
+        }
 
-        $values = $_POST;
+        $allowed = [
+            'username', 'password', 'callingcard_pin', 'firstname', 'lastname',
+            'email', 'email2', 'phone', 'mobile', 'address', 'neighborhood',
+            'city', 'state', 'country', 'zipcode', 'language', 'doc', 'vat',
+            'company_name', 'commercial_name', 'company_website', 'description',
+        ];
+        $values = array_intersect_key($_POST, array_flip($allowed));
+        foreach ($values as $value) {
+            if (! is_scalar($value)) {
+                return $baseController->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
+        }
 
-        if ($baseController->config['global']['api_allow_same_ip'] == 0) {
+        $isAgent = $type === 2;
+        $values['id_user'] = $isAgent ? (int) $owner->id : 1;
+        $condition = 't.id_user_type = 3';
+        $params = [];
+        if ($isAgent) {
+            $condition .= ' AND t.id = :group';
+            $params[':group'] = (int) $owner->id_group_agent;
+        } elseif (GroupUserGroup::model()->exists('id_group_user = :admin', [':admin' => $owner->id_group])) {
+            $condition .= ' AND t.id IN (SELECT id_group FROM pkg_group_user_group WHERE id_group_user = :admin)';
+            $params[':admin'] = $owner->id_group;
+        }
+        $group = GroupUser::model()->find($condition, $params);
+        if (! isset($group->id)) {
+            return $baseController->sendError('Access denied.', [], 403);
+        }
+        $values['id_group'] = $group->id;
+
+        $condition = 'id_user = :owner';
+        $params = [':owner' => $values['id_user']];
+        if (isset($_POST['id_plan'])) {
+            if (! is_scalar($_POST['id_plan']) || ! preg_match('/\A[1-9][0-9]*\z/', (string) $_POST['id_plan'])) {
+                return $baseController->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
+            $condition .= ' AND id = :plan';
+            $params[':plan'] = $_POST['id_plan'];
+        } else {
+            $condition .= ' AND signup = 1';
+        }
+        $plan = Plan::model()->find($condition, $params);
+        if (! isset($plan->id)) {
+            return $baseController->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $values['id_plan'] = $plan->id;
+        // Agent-controlled plans must not bypass the refill limits.
+        $values['credit'] = ! $isAgent && ! isset($_POST['id_plan']) ? ($plan->ini_credit ?? 0) : 0;
+
+        if ($baseController->config['global']['api_allow_same_ip'] == 0 && isset($values['email'])) {
             $modelUser = User::model()->find('email = :key', [':key' => $values['email']]);
 
             if (isset($modelUser->id)) {
@@ -238,44 +297,6 @@ class ApiAccess
         $values['username']        = isset($values['username']) ? $values['username'] : Util::getNewUsername();
         $values['password']        = isset($values['password']) ? $values['password'] : trim(Util::generatePassword(10, true, true, true, false));
         $values['callingcard_pin'] = isset($values['callingcard_pin']) ? $values['callingcard_pin'] : Util::getNewLock_pin();
-        $values['id_user']         = isset($values['id_user']) ? $values['id_user'] : 1;
-
-        if (isset($values['id_plan'])) {
-            $values['id_plan'] = $values['id_plan'];
-        } else {
-            $modelPlan = Plan::model()->find('signup = 1');
-            if (isset($modelPlan->id)) {
-                $values['id_plan'] = $modelPlan->id;
-            } else {
-                if (isset($modelUser->id)) {
-                    echo json_encode([
-                        'success' => false,
-                        'errors'  => 'No plan active',
-                    ]);
-                    exit;
-                }
-            }
-        }
-
-        if ( ! isset($values['credit'])) {
-            $values['credit'] = isset($modelPlan->ini_credit) ? $modelPlan->ini_credit : 0;
-        }
-
-        if (isset($values['id_group'])) {
-            $values['id_group'] = $values['id_group'];
-        } else {
-            $modelGroupUser = GroupUser::model()->findAllByAttributes(["id_user_type" => 3]);
-            if (isset($modelGroupUser[0]->id)) {
-                $values['id_group'] = $modelGroupUser[0]->id;
-            } else {
-                echo json_encode([
-                    'success' => false,
-                    'errors'  => 'No plan group for user',
-                ]);
-                exit;
-            }
-        }
-
         $modelUser             = new User();
         $modelUser->attributes = $values;
         $success               = $modelUser->save();
@@ -298,24 +319,12 @@ class ApiAccess
 
             AsteriskAccess::instance()->generateSipPeers();
 
-            $attributes = false;
+            $attributes = [];
             foreach ($modelUser as $key => $item) {
-
-                if ( ! strlen($item)) {
-                    continue;
-                }
-                $attributes[$key] = $item;
-
-                if (isset(Yii::app()->session['isClient']) && Yii::app()->session['isClient']) {
-                    foreach ($baseController->fieldsInvisibleClient as $field) {
-                        unset($attributes[$key][$field]);
-                    }
-                }
-
-                if (isset(Yii::app()->session['isAgent']) && Yii::app()->session['isAgent']) {
-                    foreach ($baseController->fieldsInvisibleAgent as $field) {
-                        unset($attributes[$key][$field]);
-                    }
+                if ($item !== null && $item !== '' && (! $isAgent || ! in_array($key, [
+                    'id_group', 'enableexpire', 'expirationdate', 'loginkey',
+                ], true))) {
+                    $attributes[$key] = $item;
                 }
             }
 
