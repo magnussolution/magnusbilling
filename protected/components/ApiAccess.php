@@ -62,27 +62,19 @@ class ApiAccess
 
             }
 
-            if (isset($_POST['getFields']) || isset($_POST['getModules']) || isset($_POST['getMenu'])) {
-                $_POST['action'] = 'read';
-            } else if (isset($_POST['createUser'])) {
-                $_POST['action'] = 'save';
-            }
-
             $modelUser = $modelApi->idUser;
             if (isset($modelUser->id)) {
 
-                $this->checkPermissions($modelApi);
+                $this->checkPermissions($modelApi, $baseController);
 
                 if (isset($_POST['createUser'])) {
                     $this->createUser($baseController, $modelUser);
                     exit;
                 }
-                if ($_POST['action'] == 'save') {
 
-                    if ((isset($_POST['id']) && is_array($_POST['id'])) || ($_POST['action'] == 'save' && isset($_POST['filter']) && strlen($_POST['filter']) > 0)) {
-                        exit('You only can edit one data per time');
-                    }
-                }
+                // Keep the API identity request-local, including on early exits.
+                Yii::app()->session->close();
+                Yii::app()->session->clear();
 
                 $_GET['page']  = isset($_POST['page']) ? $_POST['page'] : 1;
                 $_GET['start'] = isset($_POST['start']) ? $_POST['start'] : 0;
@@ -107,6 +99,9 @@ class ApiAccess
                 Yii::app()->session['language']      = $modelUser->language;
                 Yii::app()->session['currency']      = $config['global']['base_currency'];
 
+                Yii::app()->session['adminLimitUsers'] = $idUserType == 1 && GroupUserGroup::model()->exists(
+                    'id_group_user = :group', [':group' => $modelUser->id_group]
+                );
                 $modelGroupModule             = GroupModule::model()->getGroupModule(Yii::app()->session['id_group'], Yii::app()->session['isClient'], Yii::app()->session['id_user']);
                 Yii::app()->session['action'] = $baseController->getActions($modelGroupModule);
 
@@ -170,39 +165,65 @@ class ApiAccess
 
     }
 
-    private function checkPermissions($modelApi)
+    private function checkPermissions($modelApi, $controller)
     {
-
+        // Shortcuts terminate in checkAuthentication and never dispatch a Yii action.
         if (isset($_POST['createUser'])) {
-            $action = 'c';
-        } else if ($_POST['action'] == 'save' && $_POST['id'] == 0) {
-            $action = 'c';
-        } else if ($_POST['action'] == 'read') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'save' && $_POST['id'] > 0) {
-            $action = 'u';
-        } else if ($_POST['action'] == 'destroy') {
-            $action = 'd';
-        } else if ($_POST['action'] == 'buy') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'liberar') {
-            $action = 'u';
-        } else if ($_POST['action'] == 'getNewUsername') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'getNewPassword') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'getNewPinCallingcard') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'resendActivationEmail') {
-            $action = 'r';
-        } else if ($_POST['action'] == 'spyCall') {
-            $action = 'd';
+            $required = 'c';
+        } elseif (isset($_POST['getFields']) || isset($_POST['getModules'])
+            || (isset($_POST['getMenu']) && isset($_POST['username']))) {
+            $required = 'r';
+        } else {
+            $action = $_POST['action'] ?? null;
+            if (! is_string($action) || $action === '' || isset($_POST['getMenu'])
+                || strcasecmp($action, (string) $controller->actionName) !== 0) {
+                exit('invalid API action');
+            }
+
+            $permissions = [
+                'read'                 => 'r',
+                'destroy'              => 'd',
+                'buy'                  => 'u',
+                'liberar'              => 'u',
+                'getNewUsername'       => 'r',
+                'getNewPassword'       => 'r',
+                'getNewPinCallingcard'  => 'r',
+                'resendActivationEmail' => 'u',
+                'spyCall'              => 'd',
+            ];
+            $required = $action === 'save'
+                ? $this->savePermission($controller)
+                : ($permissions[$action] ?? null);
         }
 
-        if ( ! preg_match('/' . $action . '/', $modelApi->action)) {
+        if ($required === null || strpos((string) $modelApi->action, $required) === false) {
             exit('invalid API action');
         }
+    }
 
+    private function savePermission($controller)
+    {
+        // Use the same payload as BaseController::actionSave, including JSON rows.
+        $values = $_POST;
+        if (array_key_exists($controller->nameRoot, $_POST)) {
+            $rows = $_POST[$controller->nameRoot];
+            if (! is_string($rows) || isset($_POST['id'])) {
+                return null;
+            }
+            $values = json_decode($rows, true);
+            if (! is_array($values) || ! $values || array_key_exists(0, $values)) {
+                return null;
+            }
+        }
+
+        $id = array_key_exists('id', $values) ? $values['id'] : 0;
+        if ((! is_string($id) && ! is_int($id)) || ! preg_match('/\A(?:0|[1-9][0-9]*)\z/', (string) $id)) {
+            return null;
+        }
+        if (isset($_POST['filter']) && $_POST['filter'] !== '') {
+            exit('You only can edit one data per time');
+        }
+        return (string) $id === '0' ? 'c' : 'u';
     }
 
     private function createUser($baseController, $owner)

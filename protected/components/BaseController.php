@@ -70,6 +70,7 @@ class BaseController extends CController
     public $sort;
     public $modelName;
     public $actionName;
+    private $apiAction;
     public $controllerName;
     public $homeUrl;
     public $defaultSortDir = null;
@@ -147,9 +148,11 @@ class BaseController extends CController
 
         $this->controllerName = Yii::app()->controller->id;
 
+        $this->actionName = $this->getCurrentAction();
         if (isset($_SERVER['HTTP_SIGN']) && isset($_SERVER['HTTP_KEY'])) {
             $api = new ApiAccess();
             $api->checkAuthentication($this);
+            $this->apiAction = $_POST['action'];
         }
 
         if (! Yii::app()->session['id_user']) {
@@ -160,7 +163,6 @@ class BaseController extends CController
 
         $this->modelName  = isset($this->abstractModel) ? get_class($this->abstractModel) : '';
         $this->homeUrl    = Yii::app()->getHomeUrl();
-        $this->actionName = $this->getCurrentAction();
 
         if ($this->getOverrideModel()) {
             $model = explode("/", $this->controllerName);
@@ -310,6 +312,15 @@ class BaseController extends CController
     {
         Yii::app()->session['paramsGet']  = isset($_GET) ? json_encode($_GET) : null;
         Yii::app()->session['paramsPost'] = isset($_POST) ? json_encode($_POST) : null;
+    }
+
+    protected function beforeAction($action)
+    {
+        // Yii can resolve a different route from the path (e.g. via the route query parameter).
+        if ($this->apiAction !== null && strcasecmp($this->apiAction, $action->getId()) !== 0) {
+            exit('invalid API action');
+        }
+        return parent::beforeAction($action);
     }
 
     private function getCurrentAction()
