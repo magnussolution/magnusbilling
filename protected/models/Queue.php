@@ -121,12 +121,6 @@ class Queue extends Model
         }
     }
 
-    public function truncateQueueStatus()
-    {
-        $sql = "TRUNCATE pkg_queue_status";
-        Yii::app()->db->createCommand($sql)->execute();
-    }
-
     public function deleteQueueStatus($id)
     {
         $sql = "DELETE FROM pkg_queue_status WHERE callId = " . $id;

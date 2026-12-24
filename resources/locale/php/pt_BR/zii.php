@@ -59,6 +59,7 @@ return array(
     'Endpoint Details' => 'Detalhes do endpoint',
     'Invalid request parameters. Check the submitted values.' => 'Parâmetros da solicitação inválidos. Verifique os valores enviados.',
     'Access denied for module "{module}".' => 'Acesso negado ao módulo "{module}".',
+    'Could not reset statistics for all selected queues.' => 'Não foi possível zerar as estatísticas de todas as filas selecionadas.',
     'Invalid or unauthorized record.' => 'Registro inválido ou sem permissão de acesso.',
     'Invalid sorting parameters.' => 'Parâmetros de ordenação inválidos.',
     'Invalid call filter. Check its field and value.' => 'Filtro de chamadas inválido. Verifique o campo e o valor.',

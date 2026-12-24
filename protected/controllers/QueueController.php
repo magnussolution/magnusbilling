@@ -26,10 +26,6 @@ class QueueController extends Controller
     public $attributeOrder = 't.id';
     public $extraValues    = ['idUser' => 'username'];
 
-    private $host     = 'localhost';
-    private $user     = 'magnus';
-    private $password = 'magnussolution';
-
     public $fieldsFkReport = [
         'id_user' => [
             'table'       => 'pkg_user',
@@ -162,32 +158,85 @@ class QueueController extends Controller
 
     public function actionResetQueueStats()
     {
+        $session = Yii::app()->session;
+        $module = $this->instanceModel->getModule();
+        $this->checkActionAccess([], $module, 'canRead');
+        if (! $session['logged'] || ! $session['isAdmin'] || (int) $session['id_group'] < 1
+            || ! AccessManager::getInstance($module)->canDelete()) {
+            return $this->sendError('Access denied.', [], 403);
+        }
 
-        $filter       = isset($_POST['filter']) ? $_POST['filter'] : null;
-        $filter       = $this->createCondition(json_decode($filter));
-        $this->filter = $filter = $this->extraFilter($filter);
+        if (! Yii::app()->request->isPostRequest) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 405);
+        }
+        $ids = $this->parseResetQueueIds($_POST['ids'] ?? null);
+        if (! $ids) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
 
-        $id  = json_decode($_POST['ids']);
-        $ids = implode(",", $id);
+        $criteria = new CDbCriteria();
+        $criteria->select = 't.id, t.name';
+        $criteria->addInCondition('t.id', $ids);
+        $group = (int) $session['id_group'];
+        if ($session['adminLimitUsers'] || GroupUserGroup::model()->exists('id_group_user = :group', [':group' => $group])) {
+            $criteria->addCondition('t.id_user IN (SELECT u.id FROM pkg_user u '
+                . 'JOIN pkg_group_user_group gug ON gug.id_group = u.id_group '
+                . 'WHERE gug.id_group_user = :adminGroup)');
+            $criteria->params[':adminGroup'] = $group;
+        }
 
-        $uniID = count($ids) == 1 ? true : false;
-
-        $this->abstractModel->truncateQueueStatus();
-
-        $modelQueue = Queue::model()->findAll("id IN ($ids)");
-        foreach ($modelQueue as $key => $queue) {
-            try {
-                AsteriskAccess::instance('localhost', 'magnus', 'magnussolution')->queueReseteStats(trim($queue->name));
-                $sussess = true;
-            } catch (Exception $e) {
-                $sussess          = false;
-                $this->msgSuccess = $e->getMessage();
+        // Authorize the entire selection before sending any commands to Asterisk.
+        $queues = Queue::model()->findAll($criteria);
+        if (count($queues) !== count($ids)) {
+            return $this->sendError('Invalid or unauthorized record.', [], 403);
+        }
+        foreach ($queues as $queue) {
+            if (! preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.@+\-]*\z/', $queue->name)) {
+                return $this->sendError('Invalid or unauthorized record.', [], 400);
             }
         }
+
+        // pkg_queue_status tracks live calls and must survive a statistics reset.
+        try {
+            $asterisk = AsteriskAccess::instance();
+            foreach ($queues as $queue) {
+                $response = $asterisk->queueReseteStats($queue->name);
+                if (! in_array($response['Response'] ?? null, ['Success', 'Follows'], true)) {
+                    throw new RuntimeException('Queue reset failed');
+                }
+            }
+        } catch (Exception $e) {
+            Yii::log('Queue statistics reset failed', 'error', __METHOD__);
+            echo json_encode([
+                $this->nameSuccess => false,
+                $this->nameMsg     => Yii::t('zii', 'Could not reset statistics for all selected queues.'),
+            ]);
+            return;
+        }
+
         echo json_encode([
-            $this->nameSuccess => $sussess,
+            $this->nameSuccess => true,
             $this->nameMsg     => $this->msgSuccess,
         ]);
+    }
+
+    private function parseResetQueueIds($raw)
+    {
+        $values = is_string($raw) ? json_decode($raw) : null;
+        if (! is_array($values)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($values as $value) {
+            if ((! is_int($value) && ! is_string($value))
+                || ! preg_match('/\A[1-9][0-9]{0,9}\z/', (string) $value)
+                || $value > 2147483647) {
+                return [];
+            }
+            $ids[(int) $value] = (int) $value;
+        }
+        return array_values($ids);
     }
 
     public function afterUpdateAll($strIds)

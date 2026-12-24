@@ -63,6 +63,7 @@ return array(
     'Operation was successful.' => 'Операция была успешной.',
     'Invalid request parameters. Check the submitted values.' => 'Недопустимые параметры запроса. Проверьте отправленные значения.',
     'Access denied for module "{module}".' => 'Доступ к модулю "{module}" запрещён.',
+    'Could not reset statistics for all selected queues.' => 'Не удалось сбросить статистику всех выбранных очередей.',
     'Invalid or unauthorized record.' => 'Недопустимая запись или нет прав доступа.',
     'Invalid sorting parameters.' => 'Недопустимые параметры сортировки.',
     'Invalid call filter. Check its field and value.' => 'Недопустимый фильтр звонков. Проверьте поле и значение.',

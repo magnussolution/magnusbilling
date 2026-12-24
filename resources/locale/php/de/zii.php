@@ -45,6 +45,7 @@ return array(
     'Operation was successful.' => 'Die Operation war erfolgreich.',
     'Invalid request parameters. Check the submitted values.' => 'Ungültige Anfrageparameter. Prüfen Sie die übermittelten Werte.',
     'Access denied for module "{module}".' => 'Zugriff auf das Modul "{module}" verweigert.',
+    'Could not reset statistics for all selected queues.' => 'Die Statistiken konnten nicht für alle ausgewählten Warteschlangen zurückgesetzt werden.',
     'Invalid or unauthorized record.' => 'Ungültiger Datensatz oder fehlende Zugriffsberechtigung.',
     'Invalid sorting parameters.' => 'Ungültige Sortierparameter.',
     'Invalid call filter. Check its field and value.' => 'Ungültiger Anruffilter. Prüfen Sie Feld und Wert.',

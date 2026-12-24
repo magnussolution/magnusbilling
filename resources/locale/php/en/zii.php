@@ -43,6 +43,7 @@ return array(
     'Operation was successful.' => 'Operation was successful.',
     'Invalid request parameters. Check the submitted values.' => 'Invalid request parameters. Check the submitted values.',
     'Access denied for module "{module}".' => 'Access denied for module "{module}".',
+    'Could not reset statistics for all selected queues.' => 'Could not reset statistics for all selected queues.',
     'Invalid or unauthorized record.' => 'Invalid or unauthorized record.',
     'Invalid sorting parameters.' => 'Invalid sorting parameters.',
     'Invalid call filter. Check its field and value.' => 'Invalid call filter. Check its field and value.',

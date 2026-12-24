@@ -57,6 +57,7 @@ Locale.load({
     'Endpoint Details': 'Szczegóły punktu końcowego',
     "Invalid request parameters. Check the submitted values.": "Nieprawidłowe parametry żądania. Sprawdź przesłane wartości.",
     "Access denied for module \"{module}\".": "Odmowa dostępu do modułu \"{module}\".",
+    "Could not reset statistics for all selected queues.": "Nie udało się wyzerować statystyk wszystkich wybranych kolejek.",
     "Invalid or unauthorized record.": "Nieprawidłowy rekord lub brak uprawnień.",
     "Invalid sorting parameters.": "Nieprawidłowe parametry sortowania.",
     "Invalid call filter. Check its field and value.": "Nieprawidłowy filtr połączeń. Sprawdź pole i wartość.",
