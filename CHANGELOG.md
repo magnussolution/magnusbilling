@@ -27,6 +27,8 @@ migration instructions remain authoritative for deployment.
 
 ### Fixed
 
+- Fix PHP 8 errors that made `call0800Web/callback`, `sms/send`, and
+  `buyCredit/method` with the `l` parameter return HTTP 500.
 - Restrict inbound identification to the provider IP for static PJSIP trunks
   with `insecure=invite`, preserving outbound authentication and registration
   and keeping dynamic gateways authenticated.
