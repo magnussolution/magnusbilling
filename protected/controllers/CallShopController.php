@@ -43,16 +43,19 @@ class CallShopController extends Controller
             $attributes[$key] = $item->attributes;
 
             $decimal                   = strlen(Yii::app()->session['decimal']);
-            $sql                       = 'SELECT SUM(price) priceSum FROM pkg_callshop t WHERE cabina = "' . $item->name . '" AND status = 0';
-            $sumResult                 = Yii::app()->db->createCommand($sql)->queryAll();
+            $sql                       = 'SELECT SUM(price) priceSum FROM pkg_callshop t WHERE cabina = :cabin AND status = 0';
+            $sumResult                 = Yii::app()->db->createCommand($sql)->queryAll(true, [':cabin' => $item->name]);
             $total                     = is_numeric($sumResult[0]['priceSum']) ? number_format($sumResult[0]['priceSum'], $decimal) : '0.00';
             $attributes[$key]['total'] = $total;
 
             if (strlen($attributes[$key]['callshopnumber'])) {
-                $sql = "SELECT * FROM pkg_rate_callshop WHERE id_user = " . Yii::app()->session['id_user'] . " AND  dialprefix = SUBSTRING(" . $attributes[$key]['callshopnumber'] . ",1,length(dialprefix))
-                                ORDER BY LENGTH(dialprefix) DESC LIMIT 1";
-                $command      = Yii::app()->db->createCommand($sql);
-                $resultPrefix = $command->queryAll();
+                $sql = 'SELECT * FROM pkg_rate_callshop WHERE id_user = :owner'
+                    . ' AND dialprefix = SUBSTRING(:number, 1, LENGTH(dialprefix))'
+                    . ' ORDER BY LENGTH(dialprefix) DESC LIMIT 1';
+                $resultPrefix = Yii::app()->db->createCommand($sql)->queryAll(true, [
+                    ':owner' => Yii::app()->session['id_user'],
+                    ':number' => $attributes[$key]['callshopnumber'],
+                ]);
 
                 $attributes[$key]['price_min']   = isset($resultPrefix[0]['buyrate']) ? $resultPrefix[0]['buyrate'] : 0;
                 $attributes[$key]['destination'] = isset($resultPrefix[0]['destination']) ? $resultPrefix[0]['destination'] : '';
@@ -149,30 +152,38 @@ class CallShopController extends Controller
 
     public function actionCobrar()
     {
-        if (isset($_GET['id'])) {
-            $id                       = (int) $_GET['id'];
-            $modelSip                 = Sip::model()->findByPk((int) $id);
-            $modelSip->status         = 0;
-            $modelSip->callshopnumber = 'NULL';
-            $modelSip->callshoptime   = 0;
-            $modelSip->save();
-
-            CallShopCdr::model()->updateAll(['status' => '1'], 'cabina = :key', [':key' => $modelSip->name]);
+        $this->checkActionAccess([], $this->instanceModel->getModule(), 'canUpdate');
+        $filter = isset($_POST['filter']) && is_string($_POST['filter']) ? json_decode($_POST['filter'], true) : [];
+        $id = $_GET['id'] ?? null;
+        $name = $_GET['name'] ?? ($filter[0]['value'] ?? null);
+        if ($id !== null && is_scalar($id) && preg_match('/\A[1-9][0-9]*\z/', (string) $id)) {
+            $selector = 't.id = :sip';
+            $params = [':sip' => $id];
+        } elseif ($id === null && is_string($name) && $name !== '') {
+            $selector = 't.name = :sip';
+            $params = [':sip' => $name];
         } else {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $scope = $this->scopedUserCondition('t.id_user', $params);
+        $sip = Sip::model()->find("$selector AND ($scope)", $params);
+        if (! $sip) {
+            return $this->sendError('Invalid or unauthorized record.', [], 403);
+        }
 
-            if (isset($_GET['name'])) {
-                $filter[0]['value'] = $_GET['name'];
-            } else {
-                $filter = json_decode($_POST['filter'], true);
+        $transaction = Yii::app()->db->beginTransaction();
+        try {
+            if (! $sip->saveAttributes(['status' => 0, 'callshopnumber' => 'NULL', 'callshoptime' => 0])) {
+                $transaction->rollback();
+                return $this->sendError('Invalid or unauthorized record.', [], 409);
             }
-
-            $modelSip                 = Sip::model()->find("name = :name ", [':name' => $filter[0]['value']]);
-            $modelSip->status         = 0;
-            $modelSip->callshopnumber = 'NULL';
-            $modelSip->callshoptime   = 0;
-            $modelSip->save();
-
-            CallShopCdr::model()->updateAll(['status' => '1'], 'cabina = :key', [':key' => $filter[0]['value']]);
+            CallShopCdr::model()->updateAll(['status' => '1'], 'cabina = :cabin AND status = 0', [':cabin' => $sip->name]);
+            $transaction->commit();
+        } catch (Exception $e) {
+            if ($transaction->active) {
+                $transaction->rollback();
+            }
+            throw $e;
         }
         echo json_encode([
             $this->nameSuccess => true,

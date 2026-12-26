@@ -1,5 +1,7 @@
 <?php
 
+require_once dirname(__DIR__, 2) . '/protected/components/SipForward.php';
+
 /**
  *
  */
@@ -151,33 +153,30 @@ class SipCallAgi
     public static function callForward($MAGNUS, $agi, $CalcAgi, $modelSipForward)
     {
 
-        $forward     = explode(("|"), $modelSipForward->forward);
-        $optionType  = $forward[0];
-        $optionValue = $forward[1];
+        $parts = SipForward::parse($modelSipForward->forward);
+        $owner = (int) ($modelSipForward->id_user ?? 0);
+        if (!$parts || $owner <= 0) {
+            return;
+        }
+        [$optionType, $optionValue] = $parts;
+        $sql = SipForward::lookup($optionType);
+        if ($sql) {
+            $statement = $agi->prepare($sql);
+            $statement->execute([$optionValue, $owner]);
+            $targets = $statement->fetchAll(PDO::FETCH_OBJ);
+            if (!$targets) {
+                return;
+            }
+        }
 
-        if ($optionType == 'pjsip') // SIP
-        {
-            $agi->verbose('Sip call', 25);
-            $insertCDR = true;
-            $sql       = "SELECT name, callerid,id_user,dial_timeout FROM pkg_sip WHERE id = $optionValue LIMIT 1";
-            $agi->verbose($sql, 25);
-            $MAGNUS->modelSip = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
-
+        if ($optionType === 'pjsip') {
+            $MAGNUS->modelSip = $targets[0];
             $MAGNUS->dnid = $MAGNUS->destination = $MAGNUS->sip_account = $MAGNUS->modelSip->name;
             sipCallAgi::processCall($MAGNUS, $agi, $CalcAgi);
         } else if ($optionType == 'group') // CUSTOM
         {
             $agi->verbose("Call to group " . $optionValue, 1);
-            $sql = "SELECT * FROM pkg_sip WHERE sip_group = '$optionValue'";
-            $agi->verbose($sql, 25);
-            $modelSip = $agi->query($sql)->fetchAll(PDO::FETCH_OBJ);
-
-            if (! isset($modelSip[0]->id)) {
-                $agi->verboseEvent('DID', 'DID_SIP_GROUP_EMPTY', 'The selected SIP group has no SIP accounts.', 1, [
-                    'sipGroup' => $optionValue,
-                ]);
-                $MAGNUS->hangup($agi);
-            }
+            $modelSip = $targets;
             $MAGNUS->sip_account = $modelSip[0]->name;
             $group               = '';
 
@@ -185,14 +184,14 @@ class SipCallAgi
                 $group .= "PJSIP/" . $value->name . "&";
             }
 
-            $dialstr = substr($group, 0, -1) . $dialparams;
+            $dialstr = substr($group, 0, -1);
 
             $MAGNUS->startRecordCall($agi);
 
             $MAGNUS->run_dial($agi, $dialstr, $MAGNUS->agiconfig['dialcommand_param_call_2did']);
             $dialstatus = $agi->get_variable("DIALSTATUS");
             $dialstatus = $dialstatus['data'];
-        } else if (preg_match("/custom/", $optionType)) // CUSTOM
+        } else if ($optionType === 'custom') // CUSTOM
         {
             if (preg_match('/^SMS/', $optionValue)) // QUEUE
             {
@@ -208,27 +207,24 @@ class SipCallAgi
         {
             $didAgi                                = new DidAgi();
             $didAgi->modelDestination[0]['id_ivr'] = $optionValue;
-            IvrAgi::callIvr($agi, $MAGNUS, $CalcAgi, $didAgi, $type);
+            IvrAgi::callIvr($agi, $MAGNUS, $CalcAgi, $didAgi);
         } else if ($optionType == 'queue') // QUEUE
         {
             $didAgi                                  = new DidAgi();
             $didAgi->modelDestination[0]['id_queue'] = $optionValue;
             QueueAgi::callQueue($agi, $MAGNUS, $CalcAgi, $didAgi);
             $dialstatus = $CalcAgi->sessiontime > 0 ? 'ANSWER' : 'DONTCALL';
-        } else if (preg_match("/^number/", $optionType)) //envia para um fixo ou celular
+        } else if ($optionType === 'number') //envia para um fixo ou celular
         {
-            $sql = "SELECT * FROM pkg_user WHERE id = $modelSipForward->id_user  LIMIT 1";
-            $agi->verbose($sql, 25);
-            $modelUserForward    = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+            $statement = $agi->prepare('SELECT accountcode FROM pkg_user WHERE id = ? LIMIT 1');
+            $statement->execute([$owner]);
+            $modelUserForward = $statement->fetch(PDO::FETCH_OBJ);
             $MAGNUS->CallerID    = strlen($modelSipForward->callerid) > 3 ?  $modelSipForward->callerid : $MAGNUS->CallerID;
             $MAGNUS->setAccountcode($agi, $modelUserForward->accountcode ?? null);
             $agi->set_callerid($MAGNUS->CallerID);
             $agi->verbose("CALL number $optionValue");
             $didAgi = new DidAgi();
             $didAgi->call_did($agi, $MAGNUS, $CalcAgi, $optionValue);
-        } else if (strtoupper($optionType) == 'SMS') // QUEUE
-        {
-            $this->sendSMS($MAGNUS, $agi, $CalcAgi, $optionValue);
         }
     }
 
@@ -250,11 +246,13 @@ class SipCallAgi
                             LEFT JOIN pkg_plan ON pkg_rate.id_plan=pkg_plan.id
                             LEFT JOIN pkg_prefix ON pkg_rate.id_prefix=pkg_prefix.id
                             LEFT JOIN pkg_trunk_group ON pkg_trunk_group.id = pkg_rate.id_trunk_group
-                            WHERE prefix = SUBSTRING(999$destination,1,length(prefix)) and pkg_plan.id= " . $MAGNUS->modelUser->id_plan . "
+                            WHERE prefix = SUBSTRING(?,1,length(prefix)) and pkg_plan.id = ?
                             ORDER BY LENGTH(prefix) DESC";
 
         $agi->verbose($sql, 25);
-        $modelRate = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+        $statement = $agi->prepare($sql);
+        $statement->execute(['999' . $destination, $MAGNUS->modelUser->id_plan]);
+        $modelRate = $statement->fetch(PDO::FETCH_OBJ);
         $agi->verbose($sql, 1);
 
         if ($modelRate->trunk_group_type == 1) {

@@ -104,35 +104,27 @@ class SipController extends Controller
             }
         }
 
-        if (isset($values['type_forward'])) {
-            if ($values['type_forward'] == 'undefined' || $values['type_forward'] == '') {
-                $values['forward'] = '';
-            } elseif (preg_match("/group|number|custom|hangup/", $values['type_forward'])) {
-                $values['extension'] = isset($values['extension']) ? $values['extension'] : '';
-                $values['forward']   = $values['type_forward'] . '|' . $values['extension'];
-            } else {
-
-                $values['forward'] = $values['type_forward'] . '|' . $values['id_' . $values['type_forward']];
+        $type = $values['type_forward'] ?? null;
+        if ($type === null && !$this->isNewRecord && !array_key_exists('forward', $values)
+            && array_intersect(['id_pjsip', 'id_sip', 'id_ivr', 'id_queue', 'extension'], array_keys($values))) {
+            $current = Sip::model()->findByPk((int) $values['id']);
+            $type = explode('|', (string) ($current->forward ?? ''), 2)[0];
+        }
+        if ($type === '' || $type === 'undefined') {
+            $values['forward'] = '';
+        } elseif ($type !== null) {
+            if (!in_array($type, ['pjsip', 'ivr', 'queue', 'group', 'number', 'custom', 'hangup'], true)) {
+                $this->sendError('Invalid or unauthorized record.', [], 400);
             }
-        } else if ((isset($values['id_pjsip']) || isset($values['id_sip']) || isset($values['id_ivr']) || isset($values['id_queue'])) &  ! $this->isNewRecord) {
-
-            $modelSip = Sip::model()->findByPk((int) $values['id']);
-
-            $type_forward = explode('|', $modelSip->forward);
-
-            if ($type_forward[0] == 'undefined' || $type_forward[0] == '') {
-                $values['forward'] = '';
-            } elseif (preg_match("/group|number|custom|hangup/", $type_forward[0])) {
-                $values['extension'] = isset($values['extension']) ? $values['extension'] : '';
-                $values['forward']   = $type_forward[0] . '|' . $values['extension'];
-            } else {
-                $values['forward'] = $type_forward[0] . '|' . $values['id_' . $type_forward[0]];
+            $field = in_array($type, ['pjsip', 'ivr', 'queue'], true) ? 'id_' . $type : 'extension';
+            $target = $values[$field] ?? '';
+            if (!is_string($target) && !is_int($target)) {
+                $this->sendError('Invalid or unauthorized record.', [], 400);
             }
-        } else if (isset($values['extension']) &&  ! $this->isNewRecord) {
-
-            $modelSip = Sip::model()->findByPk((int) $values['id']);
-            $type_forward = explode('|', $modelSip->forward);
-            $values['forward']   = $type_forward[0] . '|' . $values['extension'];
+            $values['forward'] = $type . '|' . ($type === 'hangup' ? '' : $target);
+        }
+        if (isset($values['forward']) && $values['forward'] !== '' && !SipForward::parse($values['forward'])) {
+            $this->sendError('Invalid or unauthorized record.', [], 400);
         }
 
         if ($this->isNewRecord) {
@@ -180,6 +172,23 @@ class SipController extends Controller
         if (isset($values['allow'])) {
             $values['allow'] = preg_replace("/,0/", "", $values['allow']);
             $values['allow'] = preg_replace("/0,/", "", $values['allow']);
+        }
+        return $values;
+    }
+
+    public function beforeUpdateAll($values, $ids)
+    {
+        // The administrator batch update bypasses ActiveRecord validation.
+        if (array_key_exists('forward', $values)) {
+            foreach (Sip::model()->findAllByPk($ids) as $sip) {
+                $sip->forward = $values['forward'];
+                if (isset($values['id_user'])) {
+                    $sip->id_user = $values['id_user'];
+                }
+                if (!$sip->validate(['forward'])) {
+                    $this->sendError('Invalid or unauthorized record.', [], 400);
+                }
+            }
         }
         return $values;
     }
@@ -492,7 +501,15 @@ class SipController extends Controller
     public function actionImportFromCsv()
     {
 
-        parent::actionImportFromCsv();
+        $session = Yii::app()->session;
+        if (! $session['isAdmin'] || $session['adminLimitUsers'] || GroupUserGroup::model()->exists(
+            'id_group_user = :group', [':group' => (int) $session['id_group']]
+        )) {
+            return $this->sendError('Access denied.', [], 403);
+        }
+        if (! parent::actionImportFromCsv()) {
+            return;
+        }
 
         $sql = "UPDATE pkg_sip SET accountcode = ( SELECT username FROM pkg_user WHERE pkg_user.id = pkg_sip.id_user)";
         Yii::app()->db->createCommand($sql)->execute();

@@ -1,138 +1,95 @@
 <?php
 
-/**
- *
- */
 class CSVActiveRecorder
 {
     private $translations;
     private $data;
     private $model;
     private $errors = [];
-    private $aditionalParams;
+    private $additionalParams;
 
     public function __construct(array $data, $model, $additionalParams = [])
     {
-
+        $this->translations = require __DIR__ . '/../../resources/locale/php/en/csv-translate.php';
+        $this->data = $data;
         $this->model = $model;
-
-
-        $this->translations     = require __DIR__ . '/../../resources/locale/php/en/csv-translate.php';
-        $this->data             = $data;
         $this->additionalParams = $additionalParams;
     }
 
     public function save()
     {
-
-        $columns = $this->translateColumns();
-
-        if ($this->validateColumns($columns) && count($this->errors) <= 0) {
-            $this->data['columns']          = $columns;
-            $this->data['additionalParams'] = $this->additionalParams;
-        } else {
-            return false;
-        }
-
-        $sql = $this->createSQL($this->model->tableName());
-
         try {
-            Yii::app()->db->createCommand($sql)->execute();
+            $columns = $this->translateColumns();
+            $modelColumns = array_keys($this->model->getAttributes());
+            if (! $columns || array_diff($columns, $modelColumns) || count(array_unique($columns)) !== count($columns)) {
+                throw new InvalidArgumentException('Invalid CSV columns');
+            }
+            $this->data['columns'] = $columns;
+            Yii::app()->db->createCommand($this->createSQL($this->model->tableName()))->execute();
             return true;
-        } catch (CDBException $e) {
-            $this->addError($e->getMessage());
+        } catch (CDbException | InvalidArgumentException $e) {
+            $this->errors[] = Yii::t('zii', 'Invalid request parameters. Check the submitted values.');
             return false;
         }
     }
 
     private function createSQL($tableName)
     {
-        $sql = "LOAD DATA LOCAL INFILE '" . $this->data['filename'] . "'" .
-            " INTO TABLE " . $tableName .
-            " CHARACTER SET UTF8 " .
-            " FIELDS TERMINATED BY '" . $this->data['boundaries']['delimiter'] . "'" .
-            " OPTIONALLY ENCLOSED BY '\"'" .
-            " LINES TERMINATED BY '" . ($this->data['boundaries']['lineTerminator'] ?? '\\r\\n') . "'" .
-            " IGNORE 1 LINES";
-
-        $sql .= " (" . implode(
-            ",",
-            array_map(
-                function ($v) {
-                    return '@' . $v;
-                },
-                array_keys($this->data['columns'])
-            )
-        ) . ")";
-
-        $columns = $this->data['columns'];
-        $sql .= " SET " . implode(
-            " ",
-            array_map(
-                function ($v) use ($columns) {
-                    return $columns[$v] . " = @" . $v . ", ";
-                },
-                array_keys($this->data["columns"])
-            )
-        );
-        if ($this->data["additionalParams"] > 0) {
-            $sql .= " " . implode(
-                " ",
-                array_map(
-                    function ($v) {
-                        return $v['key'] . '= "' . $v['value'] . '",';
-                    },
-                    $this->additionalParams
-                )
-            );
+        $db = Yii::app()->db;
+        $delimiter = $this->data['boundaries']['delimiter'];
+        $lineEnding = $this->data['boundaries']['lineTerminator'] ?? '\r\n';
+        if (! in_array($delimiter, [',', ';'], true) || ! in_array($lineEnding, ['\r\n', '\n'], true)) {
+            throw new InvalidArgumentException('Invalid CSV boundaries');
         }
 
-        $sql = substr(trim($sql), 0, -1);
-        return $sql;
+        $columns = array_keys($this->model->getAttributes());
+        $fixed = [];
+        foreach ($this->additionalParams as $param) {
+            if (! in_array($param['key'], $columns, true) || ! is_scalar($param['value'])) {
+                throw new InvalidArgumentException('Invalid CSV assignment');
+            }
+            $fixed[$param['key']] = $db->quoteValue((string) $param['value']);
+        }
+
+        $variables = [];
+        $assignments = [];
+        foreach (array_values($this->data['columns']) as $index => $column) {
+            $variable = '@csv' . $index;
+            $variables[] = $variable;
+            if (! array_key_exists($column, $fixed)) {
+                $assignments[] = $db->quoteColumnName($column) . ' = ' . $variable;
+            }
+        }
+        foreach ($fixed as $column => $value) {
+            $assignments[] = $db->quoteColumnName($column) . ' = ' . $value;
+        }
+
+        return 'LOAD DATA LOCAL INFILE ' . $db->quoteValue($this->data['filename'])
+            . ' INTO TABLE ' . $db->quoteTableName($tableName)
+            . ' CHARACTER SET UTF8 FIELDS TERMINATED BY ' . $db->quoteValue($delimiter)
+            . " OPTIONALLY ENCLOSED BY '\"' LINES TERMINATED BY '$lineEnding' IGNORE 1 LINES"
+            . ' (' . implode(', ', $variables) . ') SET ' . implode(', ', $assignments);
     }
 
     public function translateColumns()
     {
-        $csvColumns    = $this->data['columns'];
-        $resultColumns = [];
-        foreach ($csvColumns as $csvColumn) {
-            $csvColumn        = trim($csvColumn);
-            $csvColumn        = preg_replace('/ /', '_', $csvColumn);
-            $foundTranslation = false;
-            foreach ($this->translations as $translateColumn => $translations) {
-                if (in_array($csvColumn, $translations)) {
-                    $resultColumns[$csvColumn] = $translateColumn;
-                    $foundTranslation          = true;
-                }
-            }
-            if (! $foundTranslation) {
-                $resultColumns[$csvColumn] = $csvColumn;
-            }
-        }
-        return $resultColumns;
-    }
-    private function validateColumns($columns)
-    {
+        $columns = [];
         $modelColumns = array_keys($this->model->getAttributes());
-
-        if (count(array_intersect($columns, $modelColumns)) == count($columns)) {
-            return true;
-        } else {
-
-            foreach ($modelColumns as $key => $value) {
-                if ($value == 'id' || substr($value, 0, 2) == 'id') {
-                    unset($modelColumns[$key]);
+        foreach ($this->data['columns'] as $header) {
+            $header = str_replace(' ', '_', trim($header));
+            if (in_array($header, $modelColumns, true)) {
+                $columns[] = $header;
+                continue;
+            }
+            $name = $header;
+            foreach ($this->translations as $column => $aliases) {
+                if (in_array($header, $aliases, true)) {
+                    $name = $column;
                 }
             }
-
-            $this->addError("The columns are miscofigurated" . "</br>Available columns to this module!</br>" . implode($modelColumns, "</br>"), -1);
-            return false;
+            $columns[] = $name;
         }
-    }
-
-    private function addError($description)
-    {
-        $this->errors[] = $description;
+        return $columns;
     }
 
     public function getErrors()

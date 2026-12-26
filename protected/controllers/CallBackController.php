@@ -38,12 +38,19 @@ class CallBackController extends Controller
 
     public function actionReprocesar($value = '')
     {
-        # recebe os parametros para o filtro
-        $filter = $_POST['filter'];
-
-        $filter = $filter ? $this->createCondition(json_decode($filter)) : '';
-
-        $filter = preg_replace('/t.status/', 'status', $filter);
+        $this->checkActionAccess([], $this->instanceModel->getModule(), 'canUpdate');
+        $raw = $_POST['filter'] ?? null;
+        $filters = is_string($raw) ? json_decode($raw) : null;
+        if (! is_array($filters) || ! $filters) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $filter = $this->createCondition($filters);
+        if (trim($filter) === '' || trim($filter) === '1') {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $filter = preg_replace('/\bt\./', '', $filter);
+        $scope = $this->scopedUserCondition('id_user', $this->paramsFilter);
+        $filter = "($filter) AND ($scope)";
 
         CallBack::model()->updateAll(['status' => '1', 'num_attempt' => 0, 'sessiontime' => 0], $filter, $this->paramsFilter);
         echo json_encode([

@@ -238,19 +238,22 @@ class CallSummaryPerTrunkController extends Controller
 
     public function actionClear()
     {
-        # recebe os parametros para o filtro
-        if (isset($_POST['filter']) && strlen($_POST['filter']) > 5) {
-            $filter = $_POST['filter'];
-        } else {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => 'Por favor realizar um filtro para reprocesar',
-            ]);
-            exit;
+        $this->checkActionAccess([], $this->instanceModel->getModule(), 'canUpdate');
+        $scopeParams = [];
+        if (! Yii::app()->session['isAdmin'] || $this->scopedUserCondition('NULL', $scopeParams) !== '1 = 1'
+            || ! AccessManager::getInstance('trunk')->canUpdate()) {
+            return $this->sendError('Access denied.', [], 403);
         }
-        $filter = $filter ? $this->createCondition(json_decode($filter)) : '';
-
-        $filter = preg_replace("/t\./", '', $filter);
+        $raw = $_POST['filter'] ?? null;
+        $filters = is_string($raw) ? json_decode($raw) : null;
+        if (! is_array($filters) || ! $filters) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $filter = $this->createCondition($filters);
+        if (trim($filter) === '' || trim($filter) === '1') {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $filter = preg_replace('/\bt\./', '', $filter);
 
         Trunk::model()->updateAll([
             'call_answered'  => 0,

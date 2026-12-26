@@ -83,7 +83,7 @@ class AccessManager
 
     public function checkAccess($user, $pass)
     {
-        $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin LIKE :key) AND UPPER(MD5(s.password)) = :key1)';
+        $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin = :key) AND UPPER(MD5(s.password)) = :key1)';
         $filterSip  = '(t.name COLLATE utf8_bin = :key AND UPPER(MD5(t.secret)) = :key1 )';
         $modelSip   = Sip::model()->find(
             [
@@ -99,7 +99,7 @@ class AccessManager
 
     public function checkAccessLogin($user, $pass)
     {
-        $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin LIKE :key) AND UPPER(SHA1(s.password)) = :key1)';
+        $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin = :key) AND UPPER(SHA1(s.password)) = :key1)';
         $filterSip  = '(t.name COLLATE utf8_bin = :key AND UPPER(SHA1(t.secret)) = :key1 )';
         $modelSip   = Sip::model()->find(
             [

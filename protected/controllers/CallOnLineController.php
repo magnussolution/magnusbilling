@@ -128,18 +128,19 @@ class CallOnLineController extends Controller
             $this->sendError('Access denied for module "{module}".', ['{module}' => $this->instanceModel->getModule()]);
         }
 
-        # recebe os parametros da exclusao
-        $values       = $this->getAttributesRequest();
-        $namePk       = $this->abstractModel->primaryKey();
-        $arrayPkAlias = explode('.', $this->abstractModel->primaryKey());
-        $ids          = [];
-
-        foreach ($values as $key => $channel) {
-
-            $modelChannel = $this->abstractModel->find('canal = :key', [':key' => $channel['channel']]);
-            if (isset($modelChannel->canal)) {
-                AsteriskAccess::instance()->hangupRequest($modelChannel->canal, $modelChannel->server);
+        $values = $this->getAttributesRequest();
+        if (! is_array($values) || ! $values) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $calls = [];
+        foreach ($values as $channel) {
+            if (! is_array($channel)) {
+                return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
             }
+            $calls[] = $this->authorizedOnlineCall(false, $channel);
+        }
+        foreach ($calls as $call) {
+            AsteriskAccess::instance()->hangupRequest($call->canal, $call->server);
         }
 
         # retorna o resultado da execucao
@@ -206,29 +207,30 @@ class CallOnLineController extends Controller
     }
 
     /** Resolve request selectors to a live call before any AMI or call-file operation. */
-    protected function authorizedOnlineCall($filterByUniqueid = true)
+    protected function authorizedOnlineCall($filterByUniqueid = true, $inputValues = null)
     {
+        $inputValues = $inputValues ?? $_POST;
         $this->checkActionAccess([], 'callonline', 'canRead');
-        if (! isset($_POST['channel']) || ! is_string($_POST['channel'])
-            || ! preg_match('/\A[A-Za-z0-9_]+\/[A-Za-z0-9_.@;:+\/-]+\z/', $_POST['channel'])
+        if (! isset($inputValues['channel']) || ! is_string($inputValues['channel'])
+            || ! preg_match('/\A[A-Za-z0-9_]+\/[A-Za-z0-9_.@;:+\/-]+\z/', $inputValues['channel'])
         ) {
             $this->sendError('Invalid or unauthorized record.', [], 400);
         }
         $criteria = new CDbCriteria();
         $criteria->addCondition('canal = :channel');
-        $criteria->params[':channel'] = $_POST['channel'];
+        $criteria->params[':channel'] = $inputValues['channel'];
         $selectors = ['server' => 'server'];
         if ($filterByUniqueid) {
             $selectors['id'] = 'uniqueid';
         }
         foreach ($selectors as $input => $column) {
-            if (isset($_POST[$input])) {
-                if (! is_string($_POST[$input]) || $_POST[$input] === '') {
+            if (isset($inputValues[$input])) {
+                if (! is_string($inputValues[$input]) || $inputValues[$input] === '') {
                     $this->sendError('Invalid or unauthorized record.', [], 400);
                 }
                 // The host is only a database selector, never an AMI connection argument.
                 $criteria->addCondition($column . ' = :' . $input);
-                $criteria->params[':' . $input] = $_POST[$input];
+                $criteria->params[':' . $input] = $inputValues[$input];
             }
         }
         $criteria->limit = 2;
@@ -242,20 +244,9 @@ class CallOnLineController extends Controller
 
     protected function checkOnlineUserScope($id)
     {
-        $user = User::model()->findByPk($id);
-        $session = Yii::app()->session;
-        $allowed = false;
-        if ($user && $session['isAdmin']) {
-            $allowed = ! $session['adminLimitUsers'] || GroupUserGroup::model()->exists(
-                'id_group_user = :admin AND id_group = :group',
-                [':admin' => $session['id_group'], ':group' => $user->id_group]
-            );
-        } elseif ($user && $session['isAgent']) {
-            $allowed = (string) $user->id_user === (string) $session['id_user'];
-        } elseif ($user && $session['isClient']) {
-            $allowed = (string) $user->id === (string) $session['id_user'];
-        }
-        if (! $allowed) {
+        $params = [':onlineOwner' => $id];
+        $scope = $this->scopedUserCondition('t.id', $params);
+        if (! User::model()->exists("t.id = :onlineOwner AND ($scope)", $params)) {
             $this->sendError('Invalid or unauthorized record.', [], 403);
         }
     }

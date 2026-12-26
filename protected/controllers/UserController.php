@@ -90,6 +90,8 @@ class UserController extends Controller
 
     public $fieldsNotUpdateAgent = [
         'credit',
+        'typepaid',
+        'creditlimit',
         'id_user',
         'id_group_agent',
         'restriction',
@@ -141,6 +143,7 @@ class UserController extends Controller
 
     public function beforeUpdateAll($values, $ids)
     {
+        $this->checkAgentPlan($values);
         if (isset($values['id_group'])) {
             if (! is_scalar($values['id_group']) || ! preg_match('/\A[1-9][0-9]*\z/', (string) $values['id_group'])) {
                 $this->sendError('Invalid or unauthorized record.', [], 400);
@@ -164,8 +167,24 @@ class UserController extends Controller
         return parent::beforeUpdateAll($values, $ids);
     }
 
+    private function checkAgentPlan($values)
+    {
+        if (Yii::app()->session['isAgent'] && array_key_exists('id_plan', $values)) {
+            $plan = $values['id_plan'];
+            if ((! is_string($plan) && ! is_int($plan)) || ! preg_match('/\A[1-9][0-9]*\z/', (string) $plan)
+                || ! Plan::model()->exists('id = :plan AND id_user = :agent', [
+                    ':plan' => $plan,
+                    ':agent' => Yii::app()->session['id_user'],
+                ])) {
+                $this->sendError('Invalid or unauthorized record.', [], 403);
+            }
+        }
+    }
+
     public function beforeSave($values)
     {
+        $this->checkAgentPlan($values);
+
         $this->checkAdminPermissionAction($values, 'u');
         if (isset($values['id_group_agent'])) {
             if (Yii::app()->session['user_type'] == 1 && $values['id_group_agent'] > 0) {

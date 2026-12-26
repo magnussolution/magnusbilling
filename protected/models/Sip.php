@@ -64,6 +64,7 @@ class Sip extends Model
     {
         $rules = [
             ['id_user', 'required'],
+            ['forward', 'validateForward'],
             ['id_user, calllimit, ringfalse, record_call, voicemail,dial_timeout,trace,amd, voicemail_password,
                 id_trunk_group,max_contacts', 'numerical', 'integerOnly' => true],
             ['name, callerid, context, fromuser, fromdomain, md5secret, secret, fullcontact', 'length', 'max' => 80],
@@ -132,6 +133,23 @@ class Sip extends Model
                 $this->addError($attribute, Yii::t('zii', 'Never use host=dynamic and insecure=invite'));
             }
         }
+    }
+
+    public function validateForward($attribute, $params)
+    {
+        if ($this->forward === null || $this->forward === '') {
+            return;
+        }
+        $parts = SipForward::parse($this->forward);
+        if ($parts) {
+            [$type, $value] = $parts;
+            $sql = SipForward::lookup($type);
+            if (!$sql || ((int) $this->id_user > 0 && Yii::app()->db->createCommand($sql)
+                ->queryScalar([$value, (int) $this->id_user]) !== false)) {
+                return;
+            }
+        }
+        $this->addError($attribute, Yii::t('zii', 'Invalid or unauthorized record.'));
     }
 
     public function beforeSave()

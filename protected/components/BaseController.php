@@ -2358,6 +2358,49 @@ class BaseController extends CController
         return $columns;
     }
 
+    protected function scopedUserCondition($column, &$params)
+    {
+        $session = Yii::app()->session;
+        $user = (int) $session['id_user'];
+        if ($user < 1) {
+            return '1 = 0';
+        }
+        if ($session['isAdmin']) {
+            $group = (int) $session['id_group'];
+            if ($group < 1) {
+                return '1 = 0';
+            }
+            if (! $session['adminLimitUsers'] && ! GroupUserGroup::model()->exists(
+                'id_group_user = :group', [':group' => $group]
+            )) {
+                return '1 = 1';
+            }
+            $params[':scopeGroup'] = $group;
+            return "$column IN (SELECT u.id FROM pkg_user u JOIN pkg_group_user_group g "
+                . 'ON g.id_group = u.id_group WHERE g.id_group_user = :scopeGroup)';
+        }
+        $params[':scopeUser'] = $user;
+        if ($session['isAgent']) {
+            $params[':scopeAgent'] = $user;
+            return "($column = :scopeUser OR $column IN (SELECT id FROM pkg_user WHERE id_user = :scopeAgent))";
+        }
+        return "$column = :scopeUser";
+    }
+
+    protected function authorizedCsvTarget($model, $id, $ownerColumn)
+    {
+        if ((! is_string($id) && ! is_int($id)) || ! preg_match('/\A[1-9][0-9]{0,9}\z/', (string) $id)
+            || $id > 2147483647) {
+            $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $params = [':csvId' => (int) $id];
+        $scope = $this->scopedUserCondition($ownerColumn, $params);
+        if (! $model->exists("t.id = :csvId AND ($scope)", $params)) {
+            $this->sendError('Invalid or unauthorized record.', [], 403);
+        }
+        return (int) $id;
+    }
+
     public function importCsvSetAdditionalParams()
     {
         return [];
@@ -2377,16 +2420,38 @@ class BaseController extends CController
             exit();
         }
 
-        $values = $this->getAttributesRequest();
-
-        $interpreter = new CSVInterpreter($_FILES['file']['tmp_name']);
+        $file = $_FILES['file']['tmp_name'] ?? null;
+        if (! is_string($file) || ! is_uploaded_file($file)) {
+            return $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+        }
+        $interpreter = new CSVInterpreter($file);
         $array       = $interpreter->toArray();
 
         $additionalParams = $this->importCsvSetAdditionalParams();
+        $targets = [
+            'phonenumber' => ['id_phonebook', PhoneBook::class, 't.id_user'],
+            'restrictedphonenumber' => ['id_user', User::class, 't.id'],
+            'callerid' => ['id_user', User::class, 't.id'],
+            'providercnl' => ['id_provider', Provider::class, 'NULL'],
+        ];
+        $target = $targets[strtolower($this->getId())] ?? null;
+        if ($target) {
+            [$key, $class, $owner] = $target;
+            if ($class === Provider::class && ! Yii::app()->session['isAdmin']) {
+                return $this->sendError('Access denied.', [], 403);
+            }
+            foreach ($additionalParams as &$param) {
+                if ($param['key'] === $key) {
+                    $param['value'] = $this->authorizedCsvTarget($class::model(), $param['value'], $owner);
+                }
+            }
+            unset($param);
+        }
+
         $errors           = [];
         if ($array) {
             $recorder = new CSVActiveRecorder($array, $this->instanceModel, $additionalParams);
-            if ($recorder->save());
+            $recorder->save();
             $errors = $recorder->getErrors();
         } else {
             $errors = $interpreter->getErrors();
@@ -2397,6 +2462,7 @@ class BaseController extends CController
             $this->nameSuccess => count($errors) > 0 ? false : true,
             $this->nameMsg     => count($errors) > 0 ? implode(',', $errors) : $this->msgSuccess,
         ]);
+        return count($errors) === 0;
     }
 
 
