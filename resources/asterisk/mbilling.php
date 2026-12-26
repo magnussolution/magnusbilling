@@ -187,10 +187,12 @@ if (substr($MAGNUS->dnid, 0, 4) == 1111) {
     $MAGNUS->hangup($agi);
 }
 
-if ($agi->get_variable("IDCALLBACK", true)) {
-    $sql = "SELECT callerid FROM pkg_sip WHERE id_user = " . $agi->get_variable("IDUSER", true) . " LIMIT 1";
+if ($agi->get_id_variable("IDCALLBACK") !== null && ($callbackUserId = $agi->get_id_variable("IDUSER")) !== null) {
+    $sql = "SELECT callerid FROM pkg_sip WHERE id_user = ? LIMIT 1";
     $agi->verbose($sql, 25);
-    $modelSip = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+    $statement = $agi->prepare($sql);
+    $statement->execute([$callbackUserId]);
+    $modelSip = $statement->fetch(PDO::FETCH_OBJ);
     if (isset($modelSip->callerid)) {
         $agi->set_callerid($modelSip->callerid);
     }
@@ -271,25 +273,40 @@ $didAgi->checkIfIsDidCall($agi, $MAGNUS, $CalcAgi);
 if ($MAGNUS->mode == 'standard') {
 
     //get if the call have the second number
-    if ($agi->get_variable("SECCALL", true)) {
+    $secondCall = $agi->get_variable("SECCALL", true, true);
+    if ($secondCall) {
+        $callbackUserId = $agi->get_id_variable("IDUSER");
+        if ($callbackUserId === null || preg_match('/\A[0-9*#+().-]+\z/', $secondCall) !== 1) {
+            $MAGNUS->hangup($agi, 21);
+        }
 
         $agi->stream_file('prepaid-secondCall', '#');
         $MAGNUS->agiconfig['use_dnid'] = 1;
-        $sql                           = "SELECT * FROM pkg_user WHERE id = " . $agi->get_variable("IDUSER", true) . " LIMIT 1";
+        $sql = "SELECT * FROM pkg_user WHERE id = ? LIMIT 1";
         $agi->verbose($sql, 25);
-        $MAGNUS->modelUser   = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
-        $MAGNUS->setAccountcode($agi, $MAGNUS->modelUser->username ?? null);
+        $statement = $agi->prepare($sql);
+        $statement->execute([$callbackUserId]);
+        $MAGNUS->modelUser = $statement->fetch(PDO::FETCH_OBJ);
+        if (! isset($MAGNUS->modelUser->id)) {
+            $MAGNUS->hangup($agi, 21);
+        }
+        $MAGNUS->setAccountcode($agi, $MAGNUS->modelUser->username);
 
-        if ($agi->get_variable("SIPUSER", true)) {
-            $sql = "SELECT * FROM pkg_sip WHERE name = '" . $agi->get_variable("SIPUSER", true) . "' LIMIT 1";
+        $sipUser = $agi->get_variable("SIPUSER", true, true);
+        if ($sipUser) {
+            $sql = "SELECT * FROM pkg_sip WHERE name = ? LIMIT 1";
+            $params = [$sipUser];
         } else {
-            $sql = "SELECT * FROM pkg_sip WHERE name = '" . $MAGNUS->dnid . "'  OR (alias = '$MAGNUS->dnid' AND accountcode = '$MAGNUS->accountcode') LIMIT 1";
+            $sql = "SELECT * FROM pkg_sip WHERE name = ? OR (alias = ? AND accountcode = ?) LIMIT 1";
+            $params = [$MAGNUS->dnid, $MAGNUS->dnid, $MAGNUS->accountcode];
         }
         $agi->verbose($sql, 25);
-        $MAGNUS->modelSip    = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
-        $MAGNUS->sip_account = $MAGNUS->modelSip->name;
+        $statement = $agi->prepare($sql);
+        $statement->execute($params);
+        $MAGNUS->modelSip = $statement->fetch(PDO::FETCH_OBJ);
+        $MAGNUS->sip_account = $MAGNUS->modelSip->name ?? null;
 
-        $MAGNUS->destination = $MAGNUS->extension = $MAGNUS->dnid = $agi->get_variable("SECCALL", true);
+        $MAGNUS->destination = $MAGNUS->extension = $MAGNUS->dnid = $secondCall;
 
         $agi->verbose("CALL TO PSTN FROM CLIC TO CALL", 15);
         $standardCall = new StandardCallAgi();

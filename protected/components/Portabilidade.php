@@ -41,11 +41,12 @@ class Portabilidade
                     $user = $config['global']['portabilidadeUsername'];
                     $pass = $config['global']['portabilidadePassword'];
                     $url  = "http://portabilidadecelular.com/painel/consulta_numero.php?user=" . $user . "&pass=" . $pass . "&seache_number=" . $destination . "";
-                    if ( ! $operadora = @file_get_contents($url, false)) {
+                    $operadora = trim((string) @file_get_contents($url, false), " \t\r\n");
+                    if (preg_match('/\A55[0-9]{3}\z/', $operadora) !== 1) {
                         $operadora = '55999';
                     }
 
-                    $company     = str_replace("55", "", $operadora);
+                    $company     = substr($operadora, 2);
                     $destination = "1111" . $company . $destination;
                 } else {
                     if ($is_mobile && strlen($ddd) == 10 && substr($ddd, 2, 1) == 7) {

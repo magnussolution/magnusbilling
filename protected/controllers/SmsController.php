@@ -109,7 +109,8 @@ class SmsController extends Controller
         SqlInject::sanitize($_POST);
         $this->checkActionAccess([], $this->instanceModel->getModule(), 'canCreate');
 
-        if ( ! isset($_POST['number']) || ! isset($_POST['text']) || ! isset($_POST['username'])) {
+        if ( ! isset($_POST['number'], $_POST['text'], $_POST['username'])
+            || ! is_string($_POST['number']) || ! is_string($_POST['text']) || ! is_string($_POST['username'])) {
             exit('invalid data');
         } else if (strlen($_POST['text']) > 200) {
             exit('invalid number');
@@ -123,7 +124,12 @@ class SmsController extends Controller
         if ( ! isset($modelUser->id)) {
             exit('invalid data');
         }
-        $numbers = explode(',', $_POST['number']);
+        $numbers = array_map('trim', explode(',', $_POST['number']));
+        foreach ($numbers as $number) {
+            if (! preg_match('/\A\+?[0-9]{1,15}\z/', $number)) {
+                exit('invalid number');
+            }
+        }
         $i       = 0;
         foreach ($numbers as $key => $number) {
             $result = SmsSend::send($modelUser, $number, $_POST['text']);

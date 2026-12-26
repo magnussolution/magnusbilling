@@ -528,14 +528,20 @@ class CallController extends Controller
 
     public function convertRelationFilter()
     {
-        foreach ($this->relationFilter as $key => $relationFilter) {
-            //convert $this->relationFilter to SQL text;
-            $table     = strtolower(preg_replace("/^id/", 'pkg_', $key));
-            $joinField = strtolower(preg_replace("/^id/", 'id_', $key));
-            $this->join .= ' JOIN ' . $table . ' ' . $key . ' ON t.' . $joinField . ' = ' . $key . '.id';
+        $relations = $this->abstractModel->getMetaData()->relations;
+        $db = Yii::app()->db;
+        foreach ($this->relationFilter as $name => $filter) {
+            $relation = isset($relations[$name]) ? $relations[$name] : null;
+            if (! $relation instanceof CBelongsToRelation || ! is_string($relation->foreignKey)) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
 
-
-            $this->filter .= ' AND ' . $relationFilter['condition'];
+            $model = CActiveRecord::model($relation->className);
+            $alias = $db->quoteTableName($name);
+            $this->join .= ' JOIN ' . $db->quoteTableName($model->tableName()) . ' ' . $alias
+                . ' ON t.' . $db->quoteColumnName($relation->foreignKey)
+                . ' = ' . $alias . '.' . $db->quoteColumnName($model->getTableSchema()->primaryKey);
+            $this->filter .= ' AND (' . $filter['condition'] . ')';
         }
     }
 
@@ -575,227 +581,41 @@ class CallController extends Controller
 
     public function createCondition($filter)
     {
-        if ($this->actionName == 'csv') {
-
-            $condition = '1';
-
-            if (! is_array($filter)) {
-                return $condition;
-            }
-
-            foreach ($filter as $key => $f) {
-                $isSubSelect = false;
-
-                if (! isset($f->type)) {
-                    continue;
-                }
-
-                $type  = $f->type;
-                $field = $f->field;
-
-                if ($this->actionName != 'destroy' && ! preg_match("/^id[A-Z]/", $field)) {
-
-                    if (is_array($field)) {
-                        foreach ($field as $key => $fieldOr) {
-                            $field[$key] = strpos($fieldOr, '.') === false ? 't.' . $fieldOr : $fieldOr;
-                        }
-                    } else {
-                        $field = strpos($field, '#') === 0 ? str_replace('#', '', $field) : (strpos($field, '.') === false ? 't.' . $field : $field);
-                    }
-                }
-
-                $value = isset($f->value) ? $f->value : new CDbExpression('NULL');
-
-                $paramName = "p$key";
-
-                if (isset($f->data->comparison)) {
-                    $comparison = $f->data->comparison;
-                } else if (isset($f->comparison)) {
-                    $comparison = $f->comparison;
-                } else {
-                    $comparison = null;
-                }
-                switch ($type) {
-                    case 'date':
-                        if ((bool) strtotime($value) == false) {
-                            $this->sendError('Invalid call filter. Check its field and value.');
-                        }
-
-                        switch ($comparison) {
-                            case 'eq':
-
-                                $condition .= " AND $field LIKE '" . strtok($value, ' ') . "%'";
-                                break;
-                            case 'lt':
-                                $condition .= " AND $field < '" . $value . "' ";
-                                break;
-                            case 'gt':
-                                $condition .= " AND $field > '" . $value . "'";
-                                break;
-                        }
-                        break;
-                    case 'string':
-
-                        if (strlen($value) > 25) {
-                            $this->sendError('Invalid call filter. Check its field and value.');
-                        }
-
-                        $field = isset($f->caseSensitive) && $f->caseSensitive && ! is_array($field) ? "BINARY $field" : $field;
-
-                        switch ($comparison) {
-                            case 'st':
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field LIKE '" . $value . "%'";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field LIKE '" . $value . "%'",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field LIKE '" . $value . "%'";
-                                }
-
-                                break;
-                            case 'ed':
-
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field LIKE '%" . $value . "'";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field LIKE '%" . $value . "'",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field LIKE '%" . $value . "'";
-                                }
-
-                                break;
-                            case 'ct':
-                                if (is_array($field)) {
-                                    $conditionsOr = [];
-
-                                    foreach ($field as $keyOr => $fieldOr) {
-                                        $fieldOr = isset($f->caseSensitive) && $f->caseSensitive ? "BINARY $fieldOr" : $fieldOr;
-                                        array_push($conditionsOr, "$fieldOr LIKE '%" . $value . "%'");
-                                    }
-
-                                    $conditionsOr = implode(' OR ', $conditionsOr);
-                                    $condition .= " AND ($conditionsOr)";
-                                } else {
-
-                                    if (preg_match("/^id[A-Z].*\./", $field)) {
-
-                                        if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                            $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field LIKE '%" . $value . "%'";
-                                        } else {
-                                            $this->relationFilter[strtok($field, '.')] = [
-                                                'condition' => "$field LIKE '%" . $value . "%'",
-                                            ];
-                                        }
-                                    } else {
-                                        $condition .= " AND LOWER($field) LIKE '%" . strtolower($value) . "%'";
-                                    }
-                                }
-                                break;
-                            case 'eq':
-
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field = '" . $value . "'";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field = '" . $value . "'",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field = '" . $value . "'";
-                                }
-
-                                break;
-                        }
-
-                        break;
-                    case 'boolean':
-                        if (! is_numeric($value)) {
-                            $this->sendError('Invalid call filter. Check its field and value.');
-                        }
-                        $condition .= " AND $field = " . (int) $value . " ";
-                        break;
-                    case 'numeric':
-                        if (! is_numeric($value)) {
-                            $this->sendError('Invalid call filter. Check its field and value.');
-                        }
-                        switch ($comparison) {
-                            case 'eq':
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field = " . $value . "";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field = " . $value . "",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field = " . $value . "";
-                                }
-
-                                break;
-                            case 'lt':
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field < " . $value . "";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field < " . $value . "",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field < " . $value . "";
-                                }
-
-                                break;
-                            case 'gt':
-                                if (preg_match("/^id[A-Z].*\./", $field)) {
-                                    if (array_key_exists(strtok($field, '.'), $this->relationFilter)) {
-                                        $this->relationFilter[strtok($field, '.')]['condition'] .= " AND $field >" . $value . "";
-                                    } else {
-                                        $this->relationFilter[strtok($field, '.')] = [
-                                            'condition' => "$field > " . $value . "",
-                                        ];
-                                    }
-                                } else {
-                                    $condition .= " AND $field > " . $value . "";
-                                }
-
-                                break;
-                        }
-                        break;
-                    case 'list':
-                        $value = is_array($value) ? $value : [$value];
-
-                        $paramsIn = [];
-
-                        foreach ($value as $keyIn => $v) {
-
-                            if (! is_numeric($v)) {
-                                $this->sendError('Invalid call filter. Check its field and value.');
-                            }
-
-                            array_push($paramsIn, $v);
-                        }
-
-                        $paramsIn = implode(',', $paramsIn);
-                        $condition .= " AND $field IN($paramsIn)";
-
-                        break;
-                }
-            }
-
-            return $condition;
-        } else {
+        if ($this->actionName !== 'csv' || ! is_array($filter)) {
             return parent::createCondition($filter);
         }
+
+        $metadata = $this->abstractModel->getMetaData();
+        $relations = [];
+        foreach ($filter as $item) {
+            if (! isset($item->field) || ! is_string($item->field)) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
+
+            $field = trim($item->field);
+            if (strpos($field, 't.') === 0) {
+                $field = substr($field, 2);
+            }
+
+            if (preg_match('/\A(id[A-Z][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\z/', $field, $parts)
+                && isset($metadata->relations[$parts[1]], $this->extraValues[$parts[1]])
+                && in_array($parts[2], explode(',', $this->extraValues[$parts[1]]), true)) {
+                $relations[$parts[1]] = true;
+            } elseif (! isset($metadata->columns[$field])) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
+
+            $item->field = $field;
+        }
+
+        $condition = parent::createCondition($filter);
+        foreach ($relations as $name => $unused) {
+            // Some comparisons put the predicate directly in the main condition.
+            if (! isset($this->relationFilter[$name])) {
+                $this->relationFilter[$name] = ['condition' => '1 = 1'];
+            }
+        }
+
+        return $condition;
     }
 }

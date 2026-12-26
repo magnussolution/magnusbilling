@@ -1868,11 +1868,13 @@ class BaseController extends CController
                     break;
                 case 'string':
                     $field = isset($f->caseSensitive) && $f->caseSensitive && ! is_array($field) ? "BINARY $field" : $field;
+                    // CSV consumes the condition and its parameters directly.
+                    $lookupUsername = $field === 'idUser.username' && $this->actionName !== 'csv';
 
                     switch ($comparison) {
                         case 'st':
 
-                            if ($field == 'idUser.username') {
+                            if ($lookupUsername) {
                                 $modelUser = User::model()->findAll('username LIKE :key', [':key' => $value . '%']);
                                 $in        = [];
                                 foreach ($modelUser as $key => $user) {
@@ -1899,7 +1901,7 @@ class BaseController extends CController
 
                             break;
                         case 'ed':
-                            if ($field == 'idUser.username') {
+                            if ($lookupUsername) {
                                 $modelUser = User::model()->findAll('username LIKE :key', [':key' => '%' . $value]);
                                 $in        = [];
                                 foreach ($modelUser as $key => $user) {
@@ -1958,8 +1960,10 @@ class BaseController extends CController
                         case 'eq':
 
                             if (preg_match("/^id[A-Z].*\./", $field)) {
-                                $filterDirect = false;
-                                if ($field == 'idUser.username') {
+                                if ($this->actionName !== 'csv') {
+                                    $filterDirect = false;
+                                }
+                                if ($lookupUsername) {
                                     $modelUser = User::model()->find('username = :key', [':key' => $value]);
                                     if (isset($modelUser->id)) {
                                         $condition .= " AND t.id_user = :$paramName";

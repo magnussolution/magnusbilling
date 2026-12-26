@@ -99,10 +99,14 @@ class RateProviderController extends Controller
 
     public function actionImportFromCsv()
     {
-
-        if (! Yii::app()->session['id_user'] || Yii::app()->session['isClient'] == true) {
-            exit();
+        $session = Yii::app()->session;
+        if (empty($session['id_user']) || empty($session['isAdmin'])) {
+            $this->sendError('Access denied for module "{module}".', ['{module}' => 'provider'], 403);
+            return;
         }
+
+        $this->checkActionAccess([], $this->instanceModel->getModule(), 'canCreate');
+        $this->checkActionAccess([], $this->instanceModel->getModule(), 'canUpdate');
         $values = $this->getAttributesRequest();
 
         $this->importRates($values);
@@ -218,9 +222,13 @@ class RateProviderController extends Controller
         $lineTerminator = "\n"
     )
     {
-        $idProvider = isset($values['id_provider']) ? (int) $values['id_provider'] : 0;
+        $idProvider = filter_var(
+            isset($values['id_provider']) ? $values['id_provider'] : null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
 
-        if ($idProvider < 1) {
+        if ($idProvider === false) {
             throw new Exception(Yii::t('zii', 'Provider is required.'));
         }
 

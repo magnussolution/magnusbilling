@@ -176,206 +176,177 @@ class DidController extends Controller
 
     public function actionBuyBulk()
     {
-        $ids = isset($_POST['ids']) ? json_decode($_POST['ids']) : null;
-
-        $modelUser = User::model()->findByPK(Yii::app()->session['id_user']);
-
-        if ($modelUser->id_user > 1) {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => 'Not allowed',
-            ]);
-            exit;
-        }
-        if ($modelUser->typepaid == 1) {
-            $modelUser->credit = $modelUser->credit + $modelUser->creditlimit;
-        }
-        $priceDidTotal = 0;
-        foreach ($ids as $key => $id) {
-            $modelDid = Did::model()->findByPk((int) $id);
-
-            if ($modelDid->reserved == 1) {
-                echo json_encode([
-                    $this->nameSuccess => false,
-                    $this->nameMsg     => 'You select one or more DID that is reserved',
-                ]);
-                exit;
-            }
-            if ($modelDid->activated == 0) {
-                echo json_encode([
-                    $this->nameSuccess => false,
-                    $this->nameMsg     => 'You select one or more DID that is not activated',
-                ]);
-                exit;
-            }
-            $priceDidTotal += $modelDid->connection_charge + $modelDid->fixrate;
-        }
-
-        if ($priceDidTotal > $modelUser->credit) {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => 'You not have enough credit to buy the DID',
-            ]);
-            exit;
-        }
-
-        $id_user = $modelUser->id;
-
-        foreach ($ids as $key => $id) {
-            $modelDid  = Did::model()->findByPk((int) $id);
-            $id_did    = $modelDid->id;
-            $modelUser = $modelDid->idUser;
-            $totalDid  = $modelDid->fixrate + $modelDid->connection_charge;
-
-            $modelDid->id_user  = $id_user;
-            $modelDid->reserved = 1;
-            $modelDid->save();
-
-            //discount credit of customer
-            $priceDid = $modelDid->connection_charge + $modelDid->fixrate;
-
-            $modelDidUse              = new DidUse();
-            $modelDidUse->id_user     = $id_user;
-            $modelDidUse->id_did      = $id_did;
-            $modelDidUse->status      = 1;
-            $modelDidUse->month_payed = 1;
-            $modelDidUse->save();
-
-            $modelSip = Sip::model()->find('id_user = :key', [':key' => $id_user]);
-
-            $modelDiddestination              = new Diddestination();
-            $modelDiddestination->id_user     = $id_user;
-            $modelDiddestination->id_did      = $id_did;
-            $modelDiddestination->id_sip      = $modelSip->id;
-            $modelDiddestination->destination = '';
-            $modelDiddestination->priority    = 1;
-            $modelDiddestination->voip_call   = 1;
-            $modelDiddestination->save();
-
-            if ($priceDid > 0) // se tiver custo
-            {
-                //adiciona a recarga e pagamento do 1º mes
-                $credit      = $modelDid->fixrate;
-                $description = Yii::t('zii', 'Monthly payment DID') . ' ' . $modelDid->did;
-
-                UserCreditManager::releaseUserCredit($id_user, $credit, $description, 0);
-
-                //adiciona a recarga e pagamento do custo de ativaçao
-                if ($modelDid->connection_charge > 0) {
-                    $credit      = $modelDid->connection_charge;
-                    $description = Yii::t('zii', 'Activation DID') . ' ' . $modelDid->did;
-                    UserCreditManager::releaseUserCredit($id_user, $credit, $description, 0);
-                }
-
-                $mail = new Mail(Mail::$TYPE_DID_CONFIRMATION, $id_user);
-                $mail->replaceInEmail(Mail::$BALANCE_REMAINING_KEY, $modelUser->credit);
-                $mail->replaceInEmail(Mail::$DID_NUMBER_KEY, $modelDid->did);
-                $mail->replaceInEmail(Mail::$DID_COST_KEY, '-' . $modelDid->fixrate);
-                $mail->send();
-            }
-        }
-        $success          = true;
-        $this->msgSuccess = Yii::t('zii', 'The DID has been activated for you.');
-
-        echo json_encode([
-            $this->nameSuccess => $success,
-            $this->nameMsg     => $this->msgSuccess,
-        ]);
+        $ids = $this->decodeDidPurchaseValue($_POST['ids'] ?? null);
+        $this->buyDids(is_array($ids) ? $ids : [$ids], Yii::app()->session['id_user'], true);
     }
+
     public function actionBuy()
     {
+        $id = $this->decodeDidPurchaseValue($_POST['id'] ?? null);
+        $userId = isset($_POST['id_user'])
+            ? $this->decodeDidPurchaseValue($_POST['id_user'])
+            : Yii::app()->session['id_user'];
+        $this->buyDids([$id], $userId, false);
+    }
+
+    private function decodeDidPurchaseValue($value)
+    {
+        return is_string($value) ? json_decode($value) : null;
+    }
+
+    private function buyDids($ids, $userId, $allowCreditLimit)
+    {
         $success = false;
-
-        $id_did  = isset($_POST['id']) ? json_decode($_POST['id']) : null;
-        $id_user = isset($_POST['id_user']) ? json_decode($_POST['id_user']) : Yii::app()->session['id_user'];
-
-        $modelUser = $this->findAuthorizedDidPurchaseUser((int) $id_user);
-        if (! isset($modelUser->id)) {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => Yii::t('zii', 'Not allowed'),
-            ]);
-            return;
-        }
-
-        $id_user = (int) $modelUser->id;
-        $modelDid = Did::model()->findByPk((int) $id_did);
-        if (! isset($modelDid->id)) {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => $this->msgRecordNotFound,
-            ]);
-            return;
-        }
-
-        $totalDid = $modelDid->fixrate + $modelDid->connection_charge;
-
-        if ($modelUser->credit < $totalDid) {
-            $this->msgSuccess = Yii::t('zii', 'You not have enough credit to buy the DID');
-        } elseif ($modelDid->reserved == 1) {
-            $this->msgSuccess = Yii::t('zii', 'The DID has already been activated for another user.');
-        } else {
-            if ($modelUser->id_user == 1) //se for cliente do master
-            {
-                $modelDid->id_user  = $id_user;
-                $modelDid->reserved = 1;
-                $modelDid->save();
-
-                //discount credit of customer
-                $priceDid = $modelDid->connection_charge + $modelDid->fixrate;
-
-                $modelDidUse              = new DidUse();
-                $modelDidUse->id_user     = $id_user;
-                $modelDidUse->id_did      = $id_did;
-                $modelDidUse->status      = 1;
-                $modelDidUse->month_payed = 1;
-                $modelDidUse->save();
-
-                $modelSip = Sip::model()->find('id_user = :key', [':key' => $id_user]);
-
-                $modelDiddestination              = new Diddestination();
-                $modelDiddestination->id_user     = $id_user;
-                $modelDiddestination->id_did      = $id_did;
-                $modelDiddestination->id_sip      = $modelSip->id;
-                $modelDiddestination->destination = '';
-                $modelDiddestination->priority    = 1;
-                $modelDiddestination->voip_call   = 1;
-                $modelDiddestination->save();
-
-                if ($priceDid > 0) // se tiver custo
-                {
-                    //adiciona a recarga e pagamento do 1º mes
-                    $credit      = $modelDid->fixrate;
-                    $description = Yii::t('zii', 'Monthly payment DID') . ' ' . $modelDid->did;
-
-                    UserCreditManager::releaseUserCredit($id_user, $credit, $description, 0);
-
-                    //adiciona a recarga e pagamento do custo de ativaçao
-                    if ($modelDid->connection_charge > 0) {
-                        $credit      = $modelDid->connection_charge;
-                        $description = Yii::t('zii', 'Activation DID') . ' ' . $modelDid->did;
-
-                        UserCreditManager::releaseUserCredit($id_user, $credit, $description, 0);
-                    }
-
-                    $mail = new Mail(Mail::$TYPE_DID_CONFIRMATION, $id_user);
-                    $mail->replaceInEmail(Mail::$BALANCE_REMAINING_KEY, $modelUser->credit);
-                    $mail->replaceInEmail(Mail::$DID_NUMBER_KEY, $modelDid->did);
-                    $mail->replaceInEmail(Mail::$DID_COST_KEY, '-' . $modelDid->fixrate);
-                    $mail->send();
-                }
-
-                $success          = true;
-                $this->msgSuccess = Yii::t('zii', 'The DID has been activated for you.');
-            } else {
-                $this->msgSuccess = Yii::t('zii', 'Not allowed');
+        try {
+            $userId = $this->validateDidPurchaseId($userId);
+            if (! $ids) {
+                throw new DomainException('Invalid request parameters. Check the submitted values.');
             }
+            $ids = array_unique(array_map([$this, 'validateDidPurchaseId'], $ids));
+            sort($ids, SORT_NUMERIC);
+            $this->reserveDids($ids, $userId, $allowCreditLimit);
+            $success = true;
+            $message = 'The DID has been activated for you.';
+        } catch (DomainException $e) {
+            $message = $e->getMessage();
+        } catch (Throwable $e) {
+            Yii::log('DID purchase failed: ' . get_class($e), 'error');
+            $message = 'Disallowed action';
         }
 
         echo json_encode([
             $this->nameSuccess => $success,
-            $this->nameMsg     => $this->msgSuccess,
+            $this->nameMsg     => Yii::t('zii', $message),
         ]);
+    }
+
+    private function validateDidPurchaseId($id)
+    {
+        if ((! is_int($id) && ! is_string($id)) || ! ctype_digit((string) $id)
+            || (int) $id < 1 || (int) $id > 2147483647) {
+            throw new DomainException('Invalid request parameters. Check the submitted values.');
+        }
+        return (int) $id;
+    }
+
+    private function reserveDids($ids, $userId, $allowCreditLimit)
+    {
+        $db = Yii::app()->db;
+        $transaction = $db->beginTransaction();
+        $refills = [];
+        $confirmations = [];
+        try {
+            // Both entry points lock the beneficiary before locking DIDs in ascending ID order.
+            $user = $this->findAuthorizedDidPurchaseUser($userId);
+            if (! $user || (int) $user->id_user > 1 || (! $allowCreditLimit && (int) $user->id_user !== 1)) {
+                throw new DomainException('Not allowed');
+            }
+
+            $criteria = new CDbCriteria();
+            $criteria->addInCondition('id', $ids);
+            $sql = 'SELECT * FROM pkg_did WHERE ' . $criteria->condition . ' ORDER BY id';
+            if ($db->driverName === 'mysql') {
+                $sql .= ' FOR UPDATE';
+            }
+            $dids = Did::model()->findAllBySql($sql, $criteria->params);
+            if (count($dids) !== count($ids)) {
+                throw new DomainException('Record not found.');
+            }
+
+            $total = 0;
+            foreach ($dids as $did) {
+                if ((int) $did->reserved !== 0 || (int) $did->activated !== 1) {
+                    throw new DomainException('Disallowed action');
+                }
+                if ($did->fixrate < 0 || $did->connection_charge < 0) {
+                    throw new DomainException('Disallowed action');
+                }
+                $total += round($did->fixrate + $did->connection_charge, 5);
+            }
+            $available = (float) $user->credit;
+            if ($allowCreditLimit && (int) $user->typepaid === 1) {
+                $available += $user->creditlimit;
+            }
+            if (round($total, 5) > round($available, 5)) {
+                throw new DomainException('You not have enough credit to buy the DID');
+            }
+
+            $sip = Sip::model()->find('id_user = :user', [':user' => $userId]);
+            if (! $sip) {
+                throw new DomainException('Record not found.');
+            }
+
+            foreach ($dids as $did) {
+                if (! $did->saveAttributes(['id_user' => $userId, 'reserved' => 1])) {
+                    throw new RuntimeException('DID reservation failed');
+                }
+
+                $use = new DidUse();
+                $use->id_user = $userId;
+                $use->id_did = $did->id;
+                $use->status = 1;
+                $use->month_payed = 1;
+
+                $destination = new Diddestination();
+                $destination->id_user = $userId;
+                $destination->id_did = $did->id;
+                $destination->id_sip = $sip->id;
+                $destination->destination = '';
+                $destination->priority = 1;
+                $destination->voip_call = 1;
+                if (! $use->save() || ! $destination->save()) {
+                    throw new RuntimeException('DID use or destination could not be saved');
+                }
+
+                $charges = [
+                    'Monthly payment DID' => $did->fixrate,
+                    'Activation DID'      => $did->connection_charge,
+                ];
+                foreach ($charges as $label => $amount) {
+                    if ($amount <= 0) {
+                        continue;
+                    }
+                    $description = Yii::t('zii', $label) . ' ' . $did->did;
+                    $refill = new Refill();
+                    $refill->id_user = $userId;
+                    $refill->credit = -$amount;
+                    $refill->description = $description;
+                    $refill->payment = 1;
+                    if (! $refill->save()) {
+                        throw new RuntimeException('DID charge could not be saved');
+                    }
+                    $db->createCommand('UPDATE pkg_user SET credit = COALESCE(credit, 0) - :amount WHERE id = :id')
+                        ->execute([':amount' => $amount, ':id' => $userId]);
+                    $refills[] = [$refill, $description];
+                }
+
+                if ($did->fixrate > 0 || $did->connection_charge > 0) {
+                    $user->refresh();
+                    $confirmations[] = [$did, $user->credit];
+                }
+            }
+            $transaction->commit();
+        } catch (Throwable $e) {
+            if ($transaction->active) {
+                $transaction->rollBack();
+            }
+            throw $e;
+        }
+
+        foreach ($refills as [$refill, $description]) {
+            UserCreditManager::notifyConfirmedPayment($refill, $description);
+        }
+        foreach ($confirmations as [$did, $balance]) {
+            try {
+                $mail = new Mail(Mail::$TYPE_DID_CONFIRMATION, $userId);
+                $mail->replaceInEmail(Mail::$BALANCE_REMAINING_KEY, $balance);
+                $mail->replaceInEmail(Mail::$DID_NUMBER_KEY, $did->did);
+                $mail->replaceInEmail(Mail::$DID_COST_KEY, '-' . $did->fixrate);
+                $mail->send();
+            } catch (Throwable $e) {
+                Yii::log('DID confirmation email failed for DID ' . $did->id, 'error');
+            }
+        }
     }
 
     protected function findAuthorizedDidPurchaseUser($idUser)
@@ -400,10 +371,11 @@ class DidController extends Controller
             $condition .= ' AND 1 = 0';
         }
 
-        return User::model()->find([
-            'condition' => $condition,
-            'params'    => $params,
-        ]);
+        $sql = 'SELECT t.* FROM pkg_user t WHERE ' . $condition;
+        if (Yii::app()->db->driverName === 'mysql') {
+            $sql .= ' FOR UPDATE';
+        }
+        return User::model()->findBySql($sql, $params);
     }
 
     public function actionRead($asJson = true, $condition = null)

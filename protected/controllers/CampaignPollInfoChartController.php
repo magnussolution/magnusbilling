@@ -120,7 +120,7 @@ class CampaignPollInfoChartController extends Controller
 
     protected function getRequestedCampaignPollIds()
     {
-        $outerFilter = isset($_GET['filter']) ? json_decode($_GET['filter']) : null;
+        $outerFilter = isset($_GET['filter']) && is_string($_GET['filter']) ? json_decode($_GET['filter']) : null;
         if (! is_array($outerFilter) || ! isset($outerFilter[0]->value)
             || ! is_string($outerFilter[0]->value)) {
             return [];

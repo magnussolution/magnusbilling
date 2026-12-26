@@ -27,16 +27,22 @@ class MassiveCall
         require_once 'Tts.php';
         $uploaddir = $MAGNUS->magnusFilesDirectory . 'sounds/';
 
-        $id_trunk              = $agi->get_variable("TRUNK_ID", true);
-        $idPhonenumber         = $agi->get_variable("PHONENUMBER_ID", true);
+        $id_trunk              = $agi->get_id_variable("TRUNK_ID");
+        $idPhonenumber         = $agi->get_id_variable("PHONENUMBER_ID");
         $phonenumberCity       = $agi->get_variable("PHONENUMBER_CITY", true);
-        $idCampaign            = $agi->get_variable("CAMPAIGN_ID", true);
-        $idRate                = $agi->get_variable("RATE_ID", true);
-        $MAGNUS->id_user       = $agi->get_variable("IDUSER", true);
+        $idCampaign            = $agi->get_id_variable("CAMPAIGN_ID");
+        $idRate                = $agi->get_id_variable("RATE_ID");
+        $MAGNUS->id_user       = $agi->get_id_variable("IDUSER");
+        if ($id_trunk === null || $idPhonenumber === null || $idCampaign === null || $idRate === null || $MAGNUS->id_user === null) {
+            $MAGNUS->hangup($agi, 21);
+        }
         $MAGNUS->setAccountcode($agi, $agi->get_variable("USERNAME", true));
         $MAGNUS->username      = $MAGNUS->accountcode;
-        $MAGNUS->id_agent      = $agi->get_variable("AGENT_ID", true);
-        $MAGNUS->id_plan_agent = $agi->get_variable("AGENT_ID_PLAN", true);
+        $MAGNUS->id_agent      = $agi->get_id_variable("AGENT_ID");
+        $MAGNUS->id_plan_agent = $agi->get_id_variable("AGENT_ID_PLAN");
+        if ($MAGNUS->id_agent > 1 && $MAGNUS->id_plan_agent === null) {
+            $MAGNUS->hangup($agi, 21);
+        }
         $MAGNUS->destination   = $destination   = $MAGNUS->dnid;
 
         $agi->answer();
@@ -80,9 +86,10 @@ class MassiveCall
             $agi->verbose($sql, 25);
             $agi->exec($sql);
 
-            $sql = "UPDATE pkg_phonenumber SET status = 5, info = '" . $agi->get_variable("AMDCAUSE", true) . "' WHERE id = $idPhonenumber LIMIT 1";
+            $sql = "UPDATE pkg_phonenumber SET status = 5, info = ? WHERE id = ? LIMIT 1";
             $agi->verbose($sql, 25);
-            $agi->exec($sql);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$agi->get_variable("AMDCAUSE", true), $idPhonenumber]);
         } else {
 
             $sql = "UPDATE pkg_phonenumber SET status = 3 WHERE id = $idPhonenumber LIMIT 1";

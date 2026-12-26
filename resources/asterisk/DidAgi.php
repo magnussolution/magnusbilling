@@ -301,16 +301,30 @@ class DidAgi
             'typeCode' => $this->voip_call,
         ]);
 
-        if ($this->modelDid->cbr == 1 && ! $agi->get_variable("ISFROMCALLBACKPRO", true)) {
+        $fromCallback = $agi->get_variable("ISFROMCALLBACKPRO", true);
+        if ($this->modelDid->cbr == 1 && ! $fromCallback) {
             if (! $agi->get_variable("SECCALL", true)) {
                 $agi->verbose('RECEIVED 0800 CALLBACPRO', 5);
                 CallbackAgi::advanced0800CallBack($agi, $MAGNUS, $this, $CalcAgi);
                 return;
             }
-        } else if ($agi->get_variable("ISFROMCALLBACKPRO", true)) {
-            $sql = "SELECT * FROM pkg_callback WHERE id = '" . $agi->get_variable("IDCALLBACK", true) . "' LIMIT 1";
+        } else if ($fromCallback) {
+            $callbackId = $agi->get_id_variable("IDCALLBACK");
+            $callbackTrunkId = $agi->get_id_variable("IDTRUNK");
+            $callbackUserId = $agi->get_id_variable("IDUSER");
+            $callbackPlanId = $agi->get_id_variable("IDPLAN");
+            if ($callbackId === null || $callbackTrunkId === null || $callbackUserId === null || $callbackPlanId === null) {
+                $MAGNUS->hangup($agi, 21);
+            }
+
+            $sql = "SELECT * FROM pkg_callback WHERE id = ? LIMIT 1";
             $agi->verbose($sql, 25);
-            $modelCallback    = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$callbackId]);
+            $modelCallback = $statement->fetch(PDO::FETCH_OBJ);
+            if (! isset($modelCallback->exten) || $modelCallback->exten === '') {
+                $MAGNUS->hangup($agi, 21);
+            }
             $MAGNUS->CallerID = $modelCallback->exten;
             $agi->set_callerid($MAGNUS->CallerID);
         }
@@ -442,23 +456,25 @@ class DidAgi
                 break;
         }
 
-        if ($agi->get_variable("ISFROMCALLBACKPRO", true)) {
-            $MAGNUS->id_trunk = $agi->get_variable("IDTRUNK", true);
+        if ($fromCallback) {
+            $MAGNUS->id_trunk = $callbackTrunkId;
 
             $max_len_prefix = strlen($MAGNUS->CallerID);
-            $prefixclause   = '(';
+            $prefixes = [];
             while ($max_len_prefix >= 1) {
-                $prefixclause .= "prefix='" . substr($MAGNUS->CallerID, 0, $max_len_prefix) . "' OR ";
+                $prefixes[] = substr($MAGNUS->CallerID, 0, $max_len_prefix);
                 $max_len_prefix--;
             }
 
-            $prefixclause = substr($prefixclause, 0, -3) . ")";
+            $prefixPlaceholders = implode(', ', array_fill(0, count($prefixes), '?'));
 
             $sql = "SELECT * FROM pkg_rate_provider t  JOIN pkg_prefix p ON t.id_prefix = p.id WHERE " .
-                "id_provider = ( SELECT id_provider FROM pkg_trunk WHERE id = " . $MAGNUS->id_trunk . ") AND " . $prefixclause .
-                "ORDER BY LENGTH( prefix ) DESC LIMIT 1";
+                "id_provider = (SELECT id_provider FROM pkg_trunk WHERE id = ?) AND p.prefix IN ($prefixPlaceholders) " .
+                "ORDER BY LENGTH(p.prefix) DESC LIMIT 1";
             $agi->verbose($sql, 25);
-            $modelRateProvider = $agi->query($sql)->fetchAll(PDO::FETCH_OBJ);
+            $statement = $agi->prepare($sql);
+            $statement->execute([$callbackTrunkId, ...$prefixes]);
+            $modelRateProvider = $statement->fetchAll(PDO::FETCH_OBJ);
 
             $sessiontime         = time() - $this->startCall;
             $sell                = $agi->get_variable("SELLCOST", true);
@@ -467,8 +483,8 @@ class DidAgi
             $buy                 = $modelRateProvider[0]->buyrate;
             $buyinitblock        = $modelRateProvider[0]->buyrateinitblock;
             $buyincrement        = $modelRateProvider[0]->buyrateincrement;
-            $MAGNUS->id_user     = $agi->get_variable("IDUSER", true);
-            $MAGNUS->id_plan     = $agi->get_variable("IDPLAN", true);
+            $MAGNUS->id_user     = $callbackUserId;
+            $MAGNUS->id_plan     = $callbackPlanId;
             $MAGNUS->sip_account = $MAGNUS->destination;
             $MAGNUS->destination = $MAGNUS->CallerID;
 
@@ -481,13 +497,13 @@ class DidAgi
             $CalcAgi->sessionbill      = $sell_price;
             $CalcAgi->sipiax           = 4;
             $CalcAgi->buycost          = $buy_price;
-            $CalcAgi->id_prefix        = $agi->get_variable("IDPREFIX", true);
+            $CalcAgi->id_prefix        = $agi->get_id_variable("IDPREFIX");
             $CalcAgi->saveCDR($agi, $MAGNUS);
 
-            $sql = "UPDATE pkg_callback SET status = 3, last_attempt_time = '" . date('Y-m-d H:i:s') . "', sessiontime = $sessiontime
-                        WHERE id = " . $agi->get_variable("IDCALLBACK", true);
+            $sql = "UPDATE pkg_callback SET status = 3, last_attempt_time = ?, sessiontime = ? WHERE id = ?";
             $agi->verbose($sql, 25);
-            $agi->exec($sql);
+            $statement = $agi->prepare($sql);
+            $statement->execute([date('Y-m-d H:i:s'), $sessiontime, $callbackId]);
 
             $MAGNUS->hangup($agi);
         }

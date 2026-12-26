@@ -47,10 +47,11 @@ class PortabilidadeAgi
                     $url  = "http://consultas.portabilidadecelular.com/painel/consulta_numero.php?user=" . $user . "&pass=" . $pass . "&seache_number=" . $number . "";
                     $agi->verbose($url, 25);
 
-                    if ( ! $operadora = @file_get_contents($url, false)) {
+                    $operadora = trim((string) @file_get_contents($url, false), " \t\r\n");
+                    if (preg_match('/\A55[0-9]{3}\z/', $operadora) !== 1) {
                         $operadora = '55999';
                     }
-                    $company = str_replace("55", "", $operadora);
+                    $company = substr($operadora, 2);
                     $number  = "1111" . $company . $number;
                 } else {
                     $ddd = substr($number, 2);

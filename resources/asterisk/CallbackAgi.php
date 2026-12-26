@@ -171,24 +171,30 @@ class CallbackAgi
             exit;
         }
 
-        if ($agi->get_variable("IDPREFIX", true) > 0) {
+        $idPrefix = $agi->get_id_variable("IDPREFIX");
+        if ($idPrefix !== null) {
+            $userId = $agi->get_id_variable("IDUSER");
+            $planId = $agi->get_id_variable("IDPLAN");
+            if ($userId === null || $planId === null) {
+                $MAGNUS->hangup($agi, 21);
+            }
 
             $agi->verbose("Callback: CHARGE FOR THE 1ST LEG callback_username=$MAGNUS->username", 10);
             $sell = $agi->get_variable("SELLCOST", true);
 
             $buycost = $agi->get_variable("BUYCOST", true);
 
-            $MAGNUS->id_user  = $agi->get_variable("IDUSER", true);
-            $called           = $agi->get_variable("CALLED", true);
-            $MAGNUS->id_plan  = $agi->get_variable("IDPLAN", true);
-            $MAGNUS->id_trunk = $agi->get_variable("IDTRUNK", true);
-            $idPrefix         = $agi->get_variable("IDPREFIX", true);
+            $MAGNUS->id_user  = $userId;
+            $MAGNUS->id_plan  = $planId;
+            $MAGNUS->id_trunk = $agi->get_id_variable("IDTRUNK");
             $called           = $agi->get_variable("CALLED", true);
 
-            $sql = "SELECT * FROM pkg_sip WHERE id_user = " . $agi->get_variable("IDUSER", true) . " LIMIT 1";
+            $sql = "SELECT * FROM pkg_sip WHERE id_user = ? LIMIT 1";
             $agi->verbose($sql, 25);
-            $MAGNUS->modelSip    = $agi->query($sql)->fetch(PDO::FETCH_OBJ);
-            $MAGNUS->sip_account = $MAGNUS->modelSip->name;
+            $statement = $agi->prepare($sql);
+            $statement->execute([$userId]);
+            $MAGNUS->modelSip = $statement->fetch(PDO::FETCH_OBJ);
+            $MAGNUS->sip_account = $MAGNUS->modelSip->name ?? null;
 
             if ($sessiontime == 0) {
 
@@ -196,9 +202,10 @@ class CallbackAgi
                 $buycost30 = $buycos / 2;
 
                 //desconto 1 minuto assim que o cliente atende a chamada
-                $sql = "UPDATE pkg_user SET credit = credit - " . $MAGNUS->round_precision(abs($sell30)) . " WHERE id = '$MAGNUS->id_user' LIMIT 1";
+                $sql = "UPDATE pkg_user SET credit = credit - ? WHERE id = ? LIMIT 1";
                 $agi->verbose($sql, 25);
-                $agi->exec($sql);
+                $statement = $agi->prepare($sql);
+                $statement->execute([$MAGNUS->round_precision(abs($sell30)), $userId]);
 
                 $sessiontime1fsLeg = 30;
 
@@ -221,14 +228,15 @@ class CallbackAgi
                 $sell        = ($sell / 60) * $sessiontime;
                 $buycost     = ($buycost / 60) * $sessiontime;
 
-                $sql = "UPDATE pkg_cdr SET sessiontime = '$sessiontime', sessionbill = '$sell', buycost = '$buycost', calledstation = '$called' WHERE id = '$CalcAgi->idCallCallBack' LIMIT 1 ";
+                $sql = "UPDATE pkg_cdr SET sessiontime = ?, sessionbill = ?, buycost = ?, calledstation = ? WHERE id = ? LIMIT 1";
                 $agi->verbose($sql, 25);
-                $agi->exec($sql);
+                $statement = $agi->prepare($sql);
+                $statement->execute([$sessiontime, $sell, $buycost, $called, $CalcAgi->idCallCallBack]);
 
-                $sql = "UPDATE pkg_user SET credit = credit - $MAGNUS->round_precision(abs($selltNew))
-                            WHERE id = $MAGNUS->modelUser->id LIMIT 1";
+                $sql = "UPDATE pkg_user SET credit = credit - ? WHERE id = ? LIMIT 1";
                 $agi->verbose($sql, 25);
-                $agi->exec($sql);
+                $statement = $agi->prepare($sql);
+                $statement->execute([$MAGNUS->round_precision(abs($selltNew)), $MAGNUS->modelUser->id]);
             }
         }
     }

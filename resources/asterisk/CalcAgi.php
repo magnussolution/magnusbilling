@@ -519,11 +519,12 @@ class CalcAgi
         }
 
         if ($terminatecauseid == 1) {
-            if ($agi->get_variable("IDCALLBACK", true)) {
-                $sql = "UPDATE pkg_callback SET last_attempt_time = '" . date('Y-m-d H:i:s') . "', status = 3
-                            WHERE id = '" . $agi->get_variable("IDCALLBACK", true) . "' LIMIT 1";
+            $callbackId = $agi->get_id_variable("IDCALLBACK");
+            if ($callbackId !== null) {
+                $sql = "UPDATE pkg_callback SET last_attempt_time = ?, status = 3 WHERE id = ? LIMIT 1";
                 $agi->verbose($sql, 25);
-                $agi->exec($sql);
+                $statement = $agi->prepare($sql);
+                $statement->execute([date('Y-m-d H:i:s'), $callbackId]);
             }
         }
 

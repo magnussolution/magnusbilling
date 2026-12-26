@@ -77,22 +77,28 @@ class Plan extends Model
     public function searchTariff($id_plan, $destination)
     {
 
-        $max_len_prefix = strlen($destination);
-        $prefixclause   = '(';
-        while ($max_len_prefix >= 1) {
-            $prefixclause .= "prefix='" . substr($destination, 0, $max_len_prefix) . "' OR ";
-            $max_len_prefix--;
+        $prefixParams = [];
+        for ($length = strlen($destination); $length > 0; $length--) {
+            $prefixParams[':prefix' . $length] = substr($destination, 0, $length);
         }
 
-        $prefixclause = substr($prefixclause, 0, -3) . ")";
+        $prefixclause = $prefixParams
+            ? 'prefix IN (' . implode(', ', array_keys($prefixParams)) . ')'
+            : '1 = 0';
 
         $sql = "SELECT pkg_plan.id AS id_plan, pkg_prefix.prefix AS dialprefix,pkg_plan.name, pkg_rate.id_prefix, pkg_rate.id AS id_rate, minimal_time_charge,rateinitial, initblock, billingblock, connectcharge, disconnectcharge disconnectcharge,pkg_rate.additional_grace AS additional_grace, package_offer, id_trunk_group, pkg_trunk_group.type AS trunk_group_type
                 FROM pkg_plan
                 LEFT JOIN pkg_rate ON pkg_plan.id = pkg_rate.id_plan
                 LEFT JOIN pkg_prefix ON pkg_rate.id_prefix = pkg_prefix.id
                 LEFT JOIN pkg_trunk_group ON pkg_trunk_group.id = pkg_rate.id_trunk_group
-                WHERE pkg_plan.id=$id_plan AND pkg_rate.status = 1 AND $prefixclause
+                WHERE pkg_plan.id = :planId AND pkg_rate.status = 1 AND ($prefixclause)
                 ORDER BY LENGTH( prefix ) DESC  LIMIT 1";
-        return [$sql, Yii::app()->db->createCommand($sql)->queryAll(), $prefixclause];
+        $command = Yii::app()->db->createCommand($sql);
+        $command->bindValue(':planId', (int) $id_plan, PDO::PARAM_INT);
+        foreach ($prefixParams as $name => $prefix) {
+            $command->bindValue($name, $prefix, PDO::PARAM_STR);
+        }
+
+        return [$sql, $command->queryAll(), $prefixclause, $prefixParams];
     }
 }

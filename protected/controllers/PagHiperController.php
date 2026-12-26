@@ -24,9 +24,8 @@ class PagHiperController extends Controller
 {
     public function actionIndex()
     {
-        Yii::log(print_r($_POST, true), 'error');
-
-        if (isset($_POST['transaction_id'])) {
+        $isPix = isset($_POST['transaction_id']);
+        if ($isPix) {
             $filter = "payment_method = 'paghiperpix'";
         } else {
             $filter = "payment_method = 'paghiper'";
@@ -36,6 +35,8 @@ class PagHiperController extends Controller
         if (isset($_GET['id_agent'])) {
             $filter .= " AND id_user = :key1";
             $params = [':key1' => (int) $_GET['id_agent']];
+        } elseif ($isPix) {
+            $filter .= " AND id_user = 1";
         } else {
             $filter .= " AND id = 1";
         }
@@ -50,7 +51,6 @@ class PagHiperController extends Controller
             exit;
         }
 
-        $idUser = $modelMethodpay->idUser->id_user;
         $token  = $modelMethodpay->pagseguro_TOKEN;
 
         $apiKey = $modelMethodpay->client_id;
@@ -58,49 +58,31 @@ class PagHiperController extends Controller
         if (count($_POST) > 0) {
             // POST recebido, indica que é a requisição do NPI.
 
-            if (isset($_POST['transaction_id'])) {
-
-                $ch = curl_init();
-                curl_setopt($ch, CURLOPT_URL, "https://pix.paghiper.com/invoice/notification/");
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_HEADER, false);
-                curl_setopt($ch, CURLOPT_POST, true);
-
-                $requestBody = json_encode([
-                    "apiKey"          => $apiKey,
-                    "transaction_id"  => $_POST['transaction_id'],
-                    "notification_id" => $_POST['notification_id'],
-                    "token"           => $token,
-                ]);
-
-                Yii::log(print_r($requestBody, true), 'error');
-
-                curl_setopt($ch, CURLOPT_POSTFIELDS, $requestBody);
-                curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    "Content-Type: application/json",
-                    "Accept: application/json",
-                ]);
-
-                $result = curl_exec($ch);
-
-                $result = json_decode($result);
-                Yii::log(print_r($result, true), 'error');
-                if (isset($result->status_request->status) && $result->status_request->status == 'paid') {
-                    // code...
-
-                    $modelRefill = Refill::model()->find('description LIKE :key AND payment = 0', [':key' => '%' . $_POST['transaction_id'] . '%']);
-                    if (isset($modelRefill->id)) {
-                        $modelRefill->payment     = 1;
-                        $modelRefill->description = preg_replace('/pendente/', 'confirmado', $modelRefill->description);
-                        $modelRefill->save();
-
-                        UserCreditManager::releaseUserCredit($modelRefill->id_user, $modelRefill->credit, 'PIX', 2, $_POST['transaction_id']);
-                        header("HTTP/1.1 200 OK");
-                        exit;
-                    }
-                } else {
-                    exit;
+            if ($isPix) {
+                $transactionId = $_POST['transaction_id'];
+                $notificationId = $_POST['notification_id'] ?? null;
+                if (! is_string($transactionId) || ! preg_match('/\A[a-zA-Z0-9]{16}\z/', $transactionId)
+                    || ! is_string($notificationId) || $notificationId === '' || strlen($notificationId) > 128) {
+                    http_response_code(400);
+                    return;
                 }
+
+                try {
+                    $status = $this->getPagHiperPixNotification($apiKey, $token, $transactionId, $notificationId);
+                    if ($status === null) {
+                        http_response_code(502);
+                        return;
+                    }
+                    if (in_array($status->status ?? null, ['paid', 'completed'], true)
+                        && ! $this->creditVerifiedPagHiperPix($status, $transactionId, (int) $modelMethodpay->id_user)) {
+                        Yii::log('PAGHIPER PIX: notification did not match a refill intent', 'error');
+                        http_response_code(422);
+                    }
+                } catch (Throwable $e) {
+                    Yii::log('PAGHIPER PIX: settlement failed: ' . get_class($e), 'error');
+                    http_response_code(500);
+                }
+                return;
             }
 
             $transacaoID = isset($_POST['idTransacao']) ? $_POST['idTransacao'] : '';
@@ -152,6 +134,79 @@ class PagHiperController extends Controller
             echo '<h3>Obrigado por efetuar a compra.</h3>';
             header("HTTP/1.1 200 OK");
         }
+    }
+
+    protected function getPagHiperPixNotification($apiKey, $token, $transactionId, $notificationId)
+    {
+        $request = curl_init('https://pix.paghiper.com/invoice/notification/');
+        curl_setopt_array($request, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => json_encode([
+                'apiKey'          => $apiKey,
+                'token'           => $token,
+                'transaction_id'  => $transactionId,
+                'notification_id' => $notificationId,
+            ]),
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Accept: application/json'],
+            CURLOPT_TIMEOUT        => 30,
+        ]);
+
+        $body = curl_exec($request);
+        $code = curl_getinfo($request, CURLINFO_HTTP_CODE);
+        curl_close($request);
+        if ($body === false || $code < 200 || $code >= 300) {
+            return null;
+        }
+        $response = json_decode($body);
+        return $response->status_request ?? null;
+    }
+
+    protected function creditVerifiedPagHiperPix($status, $transactionId, $merchantId)
+    {
+        if (($status->result ?? null) !== 'success'
+            || ! in_array($status->status ?? null, ['paid', 'completed'], true)
+            || ($status->transaction_id ?? null) !== $transactionId
+            || ! isset($status->value_cents, $status->value_cents_paid)
+            || (! is_int($status->value_cents) && ! is_string($status->value_cents))
+            || (! is_int($status->value_cents_paid) && ! is_string($status->value_cents_paid))
+            || ! ctype_digit((string) $status->value_cents) || ! ctype_digit((string) $status->value_cents_paid)) {
+            return false;
+        }
+
+        $refills = Refill::model()->findAll([
+            'condition' => 'invoice_number = :transactionId AND id_user IN ('
+                . 'SELECT id FROM pkg_user WHERE id = :merchant OR id_user = :agent)',
+            'params' => [
+                ':transactionId' => $transactionId,
+                ':merchant'      => $merchantId,
+                ':agent'         => $merchantId,
+            ],
+            'limit' => 2,
+        ]);
+        if (count($refills) !== 1 || $refills[0]->invoice_number !== $transactionId) {
+            return false;
+        }
+
+        $refill = $refills[0];
+        $expectedCents = (int) round((float) $refill->credit * 100);
+        if ($expectedCents <= 0 || (int) $status->value_cents !== $expectedCents
+            || (int) $status->value_cents_paid !== $expectedCents) {
+            return false;
+        }
+
+        if ((int) $refill->payment === 1) {
+            return true;
+        }
+
+        $description = 'PIX, PAGHIPER:' . $transactionId;
+        if (UserCreditManager::settlePendingRefill($refill, $description)) {
+            UserCreditManager::notifyConfirmedPayment($refill, $description);
+            return true;
+        }
+
+        $refill->refresh();
+        return (int) $refill->payment === 1 && $refill->description === $description;
     }
 
     protected function getPagHiperTransactionStatus($apiKey, $token, $transactionId)

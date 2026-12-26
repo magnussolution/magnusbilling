@@ -5,148 +5,99 @@
  */
 require_once "lib/efi/vendor/autoload.php";
 
-use Efi\Exception\EfiException;
 use Efi\EfiPay;
 
 class EfiController extends Controller
 {
     public function actionIndex()
     {
-        Yii::log(print_r($_REQUEST, true), 'error');
-        if (isset($_POST['notification'])) {
+        $token = isset($_POST['notification']) ? $_POST['notification'] : null;
+        if (! is_string($token) || $token === '' || strlen($token) > 255) {
+            http_response_code(400);
+            return;
+        }
 
-            $sql = "SELECT * FROM pkg_method_pay WHERE payment_method = 'EFI'";
-            Yii::log(print_r($sql, true), 'error');
-            $resultMethod = Yii::app()->db->createCommand($sql)->queryAll();
+        $db = Yii::app()->db;
+        $method = $db->createCommand("SELECT client_id, client_secret FROM pkg_method_pay WHERE payment_method = 'EFI' LIMIT 1")
+            ->queryRow();
+        if (! $method) {
+            http_response_code(503);
+            return;
+        }
 
-            $clientId     = $resultMethod[0]['client_id']; // insira seu Client_Id, conforme o ambiente (Des ou Prod)
-            $clientSecret = $resultMethod[0]['client_secret']; // insira seu Client_Secret, conforme o ambiente (Des ou Prod)
-
-            $options = [
-                'client_id'     => $clientId,
-                'client_secret' => $clientSecret,
-                'sandbox'       => false, // altere conforme o ambiente (true = desenvolvimento e false = producao)
-            ];
-
-            $token = $_POST['notification'];
-
-            $params = [
-                'token' => $token,
-            ];
-            try {
-                $api                = $this->createEfiPay($options);
-                $chargeNotification = $api->getNotification($params, []);
-                // Para identificar o status atual da sua transação você deverá contar o número de situações contidas no array, pois a última posição guarda sempre o último status. Veja na um modelo de respostas na seção "Exemplos de respostas" abaixo.
-
-                // Veja abaixo como acessar o ID e a String referente ao último status da transação.
-
-                // Conta o tamanho do array data (que armazena o resultado)
-                $i = count($chargeNotification["data"]);
-                // Pega o último Object chargeStatus
-                $ultimoStatus = $chargeNotification["data"][$i - 1];
-                // Acessando o array Status
-                $status = $ultimoStatus["status"];
-                // Obtendo o ID da transação
-                $charge_id = $ultimoStatus["identifiers"]["charge_id"];
-                // Obtendo a String do status atual
-                $statusAtual = $status["current"];
-                Yii::log('statusAtual' . $statusAtual, 'error');
-
-                $sql = 'SELECT * FROM pkg_refill WHERE invoice_number = :charge_id LIMIT 1';
-                $command = Yii::app()->db->createCommand($sql);
-                $command->bindValue(':charge_id', (string) $charge_id, PDO::PARAM_STR);
-                $resultRefill = $command->queryRow();
-
-                if (! isset($resultRefill['id'])) {
-                    Yii::log('Rejected EFI callback for unknown charge ' . $charge_id, 'error');
-                    header('HTTP/1.1 404 Not Found');
-                    return;
-                }
-
-                if ($resultRefill['payment'] == 1) {
-                    return;
-                }
-
-                // Com estas informações, você poderá consultar sua base de dados e atualizar o status da transação especifica, uma vez que você possui o "charge_id" e a String do STATUS
-                switch ($statusAtual) {
-                    case 'paid':
-                        echo "o boleto foi pago";
-                        $description = "Boleto gerado, Status:Pago dia " . date("y-m-d") . ", ID:" . $token;
-                        $sql         = "UPDATE pkg_refill SET description= '" . $description . "', payment =1 WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id'], PDO::PARAM_INT);
-                        $command->execute();
-
-                        $sql = "UPDATE pkg_user SET credit= credit + :credit WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id_user'], PDO::PARAM_INT);
-                        $command->bindValue(':credit', $resultRefill['credit'], PDO::PARAM_STR);
-                        $command->execute();
-
-                        $mail = new Mail(Mail::$TYPE_REFILL, $resultRefill['id_user']);
-                        $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $resultRefill['id']);
-                        $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $resultRefill['credit']);
-                        $mail->replaceInEmail(Mail::$DESCRIPTION, $description);
-                        $mail->send();
-
-                        break;
-                    case 'unpaid':
-                        echo "o boleto nao foi pago";
-                        $description = "Boleto gerado, Status:Não foi pago, ID:" . $token;
-                        $sql         = "UPDATE pkg_refill SET description= :description WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id'], PDO::PARAM_INT);
-                        $command->bindValue(':description', $description, PDO::PARAM_STR);
-                        $command->execute();
-                        break;
-                    case 'refunded':
-                        echo "Pagamento devolvido pelo lojista ou pelo intermediador EFI.";
-                        $description = "Boleto gerado, Status:Pagamento devolvido pelo lojista ou pelo intermediador EFI, ID:" . $token;
-                        $sql         = "UPDATE pkg_refill SET description= :description WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id'], PDO::PARAM_INT);
-                        $command->bindValue(':description', $description, PDO::PARAM_STR);
-                        $command->execute();
-                        break;
-                    case 'contested':
-                        echo "Pagamento em processo de contestação.";
-                        $description = "Boleto gerado, Status:Pagamento em processo de contestação, ID:" . $token;
-                        $sql         = "UPDATE pkg_refill SET description= :description WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id'], PDO::PARAM_INT);
-                        $command->bindValue(':description', $description, PDO::PARAM_STR);
-                        $command->execute();
-                        break;
-                    case 'canceled':
-                        echo "Cobrança cancelada pelo vendedor ou pelo pagador.";
-
-                        $description = "Boleto gerado, Status:Cobrança cancelada pelo vendedor ou pelo pagador, ID:" . $token;
-                        $sql         = "UPDATE pkg_refill SET description= :description WHERE id = :id";
-                        Yii::log(print_r($sql, true), 'error');
-                        $command = Yii::app()->db->createCommand($sql);
-                        $command->bindValue(':id', $resultRefill['id'], PDO::PARAM_INT);
-                        $command->bindValue(':description', $description, PDO::PARAM_STR);
-                        $command->execute();
-                        break;
-                    case 'waiting':
-                        Yii::log("Cobrança Aguardando pagamento", 'error');
-                        echo "Cobrança Aguardando pagamento";
-                        break;
-                }
-
-                //print_r($chargeNotification);
-            } catch (EfiException $e) {
-                print_r($e->code);
-                print_r($e->error);
-                print_r($e->errorDescription);
-            } catch (Exception $e) {
-                print_r($e->getMessage());
+        try {
+            $api = $this->createEfiPay([
+                'client_id'     => $method['client_id'],
+                'client_secret' => $method['client_secret'],
+                'sandbox'       => false,
+            ]);
+            $notification = $api->getNotification(['token' => $token], []);
+            $history = isset($notification['data']) ? $notification['data'] : [];
+            $last = $history ? end($history) : [];
+            $chargeId = (string) ($last['identifiers']['charge_id'] ?? '');
+            $status = $last['status']['current'] ?? null;
+            if (! ctype_digit($chargeId) || ! is_string($status)) {
+                http_response_code(422);
+                return;
             }
+
+            $intent = 'EFI charge pending, ID:' . $chargeId;
+            $refills = Refill::model()->findAll([
+                'condition' => 'invoice_number = :chargeId AND (description = :intent OR description LIKE :intentDetails'
+                    . ' OR description = :paidDescription)',
+                'params' => [
+                    ':chargeId'        => $chargeId,
+                    ':intent'          => $intent,
+                    ':intentDetails'   => $intent . ',%',
+                    ':paidDescription' => 'EFI charge paid, ID:' . $chargeId,
+                ],
+                'limit' => 2,
+            ]);
+            if (count($refills) !== 1) {
+                http_response_code(404);
+                return;
+            }
+            $refill = $refills[0];
+            if ((int) $refill->payment === 1) {
+                return;
+            }
+
+            if ($status !== 'paid') {
+                // Keep the checkout reference available for a later paid notification.
+                if (in_array($status, ['unpaid', 'refunded', 'contested', 'canceled', 'waiting'], true)) {
+                    $db->createCommand('UPDATE pkg_refill SET description = :description WHERE id = :id AND payment = 0')
+                        ->execute([':description' => $intent . ', ' . $status, ':id' => (int) $refill->id]);
+                }
+                return;
+            }
+
+            $amount = $last['value'] ?? null;
+            $expectedCents = (int) round((float) $refill->credit * 100);
+            if ((! is_int($amount) && ! is_string($amount)) || ! ctype_digit((string) $amount)
+                || $expectedCents <= 0 || (int) $amount !== $expectedCents) {
+                http_response_code(422);
+                return;
+            }
+
+            $description = 'EFI charge paid, ID:' . $chargeId;
+            $settled = UserCreditManager::settlePendingRefill($refill, $description);
+        } catch (Throwable $e) {
+            Yii::log('EFI callback could not be processed: ' . get_class($e), 'error');
+            http_response_code(500);
+            return;
+        }
+
+        if ($settled) {
+            try {
+                $mail = new Mail(Mail::$TYPE_REFILL, $refill->id_user);
+                $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);
+                $mail->replaceInEmail(Mail::$ITEM_AMOUNT_KEY, $refill->credit);
+                $mail->replaceInEmail(Mail::$DESCRIPTION, $description);
+                $mail->send();
+            } catch (Throwable $e) {
+                Yii::log('EFI refill email failed for refill ' . $refill->id, 'error');
+            }
+            echo 'o boleto foi pago';
         }
     }
 

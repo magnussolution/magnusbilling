@@ -244,6 +244,17 @@ class AGI extends PDO
         }
     }
 
+    public function get_id_variable($variable): ?int
+    {
+        $value = (string) $this->get_variable($variable, true, true);
+        if (! ctype_digit($value)) {
+            return null;
+        }
+
+        $id = filter_var(ltrim($value, '0'), FILTER_VALIDATE_INT);
+        return $id === false ? null : $id;
+    }
+
     public function hangup($channel = '')
     {
         return $this->evaluate("HANGUP $channel");

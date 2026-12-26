@@ -114,6 +114,43 @@ class UserCreditManager
         }
     }
 
+    public static function settlePendingRefill($refill, $description)
+    {
+        $db = Yii::app()->db;
+        $transaction = $db->beginTransaction();
+        try {
+            $updated = $db->createCommand(
+                'UPDATE pkg_refill SET payment = 1, description = :description '
+                . 'WHERE id = :id AND payment = 0 AND id_user = :user AND credit = :credit '
+                . 'AND invoice_number = :invoice'
+            )->execute([
+                ':description' => $description,
+                ':id'          => (int) $refill->id,
+                ':user'        => (int) $refill->id_user,
+                ':credit'      => $refill->credit,
+                ':invoice'     => $refill->invoice_number,
+            ]);
+            if ($updated !== 1) {
+                $transaction->rollBack();
+                return false;
+            }
+
+            $credited = $db->createCommand('UPDATE pkg_user SET credit = COALESCE(credit, 0) + :credit WHERE id = :id')
+                ->execute([':credit' => $refill->credit, ':id' => (int) $refill->id_user]);
+            if ($credited !== 1) {
+                throw new RuntimeException('Payment beneficiary balance was not updated');
+            }
+
+            $transaction->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($transaction->active) {
+                $transaction->rollBack();
+            }
+            throw $e;
+        }
+    }
+
     public static function releaseUserCredit($id_user, $credit, $description, $paymount_type = 1, $code = 0)
     {
 

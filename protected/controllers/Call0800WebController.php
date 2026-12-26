@@ -219,6 +219,7 @@ class Call0800WebController extends Controller
                 }
 
                 $prefixclause = $result[2];
+                $prefixParams = $result[3];
                 $result       = $result[1];
 
                 //Select custom rate to user
@@ -272,10 +273,12 @@ class Call0800WebController extends Controller
                     break;
                 }
 
-                $sql = "SELECT * FROM pkg_rate_provider t  JOIN pkg_prefix p ON t.id_prefix = p.id WHERE " .
-                    "id_provider = " . $modelTrunk->id_provider . " AND " . $prefixclause .
-                    "ORDER BY LENGTH( prefix ) DESC LIMIT 1";
-                $modelRateProvider = Yii::app()->db->createCommand($sql)->queryAll();
+                $sql = "SELECT * FROM pkg_rate_provider t JOIN pkg_prefix p ON t.id_prefix = p.id
+                    WHERE id_provider = :providerId AND ($prefixclause)
+                    ORDER BY LENGTH(prefix) DESC LIMIT 1";
+                $modelRateProvider = Yii::app()->db->createCommand($sql)->queryAll(true, [
+                    ':providerId' => (int) $modelTrunk->id_provider,
+                ] + $prefixParams);
 
                 if (substr("$yournumber", 0, 4) == 1111) {
                     $yournumber = str_replace(substr($yournumber, 0, 7), "", $yournumber);
