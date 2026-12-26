@@ -81,7 +81,7 @@ class AccessManager
         $this->action = isset(Yii::app()->session['action'][$module]) ? Yii::app()->session['action'][$module] : '';
     }
 
-    public function checkAccess($user, $pass)
+    public static function checkAccess($user, $pass)
     {
         $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin = :key) AND UPPER(MD5(s.password)) = :key1)';
         $filterSip  = '(t.name COLLATE utf8_bin = :key AND UPPER(MD5(t.secret)) = :key1 )';
