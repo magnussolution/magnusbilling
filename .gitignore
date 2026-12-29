@@ -95,13 +95,12 @@ sass/example
 sass/example/*
 bootstrap.css
 bootstrap.js
-protected/tests
 protected/runtime/application.log
 classic/test
 tests
 tools
 resources/ia_agent/INSTALL.md
 resources/ia_agent/README.md
-protected/tests
-protected/tests
-protected/tests
+!/protected/tests/
+/protected/tests/*
+!/protected/tests/DidCheckResellerTest.php

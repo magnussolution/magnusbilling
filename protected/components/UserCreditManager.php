@@ -94,10 +94,10 @@ class UserCreditManager
         return true;
     }
 
-    public static function notifyConfirmedPayment($refill, $description)
+    public static function notifyConfirmedPayment($refill, $description, $mailAmount = null)
     {
         $id = $refill->id_user;
-        $amount = $refill->credit;
+        $amount = $mailAmount ?? $refill->credit;
         try {
             $mail = new Mail(Mail::$TYPE_REFILL, $id);
             $mail->replaceInEmail(Mail::$ITEM_ID_KEY, $refill->id);

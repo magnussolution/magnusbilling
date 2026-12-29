@@ -1,8 +1,6 @@
 <?php
 // Run with php protected/tests/DidCheckResellerTest.php (requires pdo_sqlite).
-// Set TEST_DB_DSN, TEST_DB_USER and TEST_DB_PASS to use a disposable MariaDB
-// database loaded from script/database.sql instead. The test deletes its DIDs,
-// refills and users 2 to 4, and changes three settings.
+// The schema and fixtures live in a private in-memory database.
 if (PHP_SAPI !== 'cli') {
     exit;
 }
@@ -31,34 +29,29 @@ class Mail
     public function send($to_email = null) {}
 }
 
-$dsn = getenv('TEST_DB_DSN') ?: 'sqlite::memory:';
 $app = Yii::createConsoleApplication([
     'basePath'   => $root . '/protected',
     'import'     => ['application.models.*', 'application.components.*', 'application.commands.*'],
     'components' => ['db' => [
         'class'            => 'CDbConnection',
-        'connectionString' => $dsn,
-        'username'         => (string) getenv('TEST_DB_USER'),
-        'password'         => (string) getenv('TEST_DB_PASS'),
+        'connectionString' => 'sqlite::memory:',
     ]],
 ]);
 define('LOGFILE', '/dev/null');
 $db = $app->db;
 
-if (strpos($dsn, 'sqlite') === 0) {
-    // Build the needed tables from the columns and defaults in script/database.sql.
-    $schema = file_get_contents($root . '/script/database.sql');
-    foreach (['pkg_configuration', 'pkg_user', 'pkg_did', 'pkg_did_use', 'pkg_did_destination',
-        'pkg_did_history', 'pkg_refill', 'pkg_services', 'pkg_services_use'] as $table) {
-        preg_match("/CREATE TABLE `$table` \((.*?)\n\)/s", $schema, $create);
-        preg_match_all("/^  `(\w+)` (\w+)[^\n]*?(DEFAULT (?:'[^']*'|CURRENT_TIMESTAMP))?,?$/m", $create[1], $columns, PREG_SET_ORDER);
-        $definitions = [];
-        foreach ($columns as $column) {
-            $type          = preg_match('/int$/', $column[2]) ? 'INTEGER' : (in_array($column[2], ['decimal', 'float']) ? 'NUMERIC' : 'TEXT');
-            $definitions[] = $column[1] === 'id' ? 'id INTEGER PRIMARY KEY' : "$column[1] $type " . ($column[3] ?? '');
-        }
-        $db->createCommand("CREATE TABLE $table (" . implode(', ', $definitions) . ')')->execute();
+// Build the needed tables from the columns and defaults in script/database.sql.
+$schema = file_get_contents($root . '/script/database.sql');
+foreach (['pkg_configuration', 'pkg_user', 'pkg_did', 'pkg_did_use', 'pkg_did_destination',
+    'pkg_did_history', 'pkg_refill', 'pkg_services', 'pkg_services_use'] as $table) {
+    preg_match("/CREATE TABLE `$table` \((.*?)\n\)/s", $schema, $create);
+    preg_match_all("/^  `(\w+)` (\w+)[^\n]*?(DEFAULT (?:'[^']*'|CURRENT_TIMESTAMP))?,?$/m", $create[1], $columns, PREG_SET_ORDER);
+    $definitions = [];
+    foreach ($columns as $column) {
+        $type          = preg_match('/int$/', $column[2]) ? 'INTEGER' : (in_array($column[2], ['decimal', 'float']) ? 'NUMERIC' : 'TEXT');
+        $definitions[] = $column[1] === 'id' ? 'id INTEGER PRIMARY KEY' : "$column[1] $type " . ($column[3] ?? '');
     }
+    $db->createCommand("CREATE TABLE $table (" . implode(', ', $definitions) . ')')->execute();
 }
 
 const RESELLER = 2;
@@ -203,6 +196,43 @@ check('eleven months cost the reseller 55', [40.0, 11, -55.0, [[12, 1]]], functi
     runCommand(12);
     $rows = array_slice(account(RESELLER), 1);
     return [account(RESELLER)[0], count($rows), array_sum(array_map('floatval', $rows)), dids()];
+});
+
+check('a failed balance update rolls back the payment and the cron can retry', [
+    [[100.0], [[12, 1]]],
+    [[95.0, '-5 Monthly payment DID 5550001, Old credit 100'], [[13, 1]]],
+], function () use ($branches, $db) {
+    resetData();
+    addDid(1, CUSTOMER, $branches['past the due date'], 12);
+    $db->createCommand("CREATE TRIGGER fail_did_debit BEFORE UPDATE OF credit ON pkg_user "
+        . "BEGIN SELECT RAISE(ABORT, 'simulated debit failure'); END")->execute();
+    try {
+        runCommand();
+        throw new RuntimeException('Expected the simulated debit failure');
+    } catch (CDbException $e) {
+        if (strpos($e->getMessage(), 'simulated debit failure') === false) {
+            throw $e;
+        }
+        $rolledBack = [account(RESELLER), dids()];
+    } finally {
+        $db->createCommand('DROP TRIGGER fail_did_debit')->execute();
+    }
+    runCommand(2);
+    return [$rolledBack, [account(RESELLER), dids()]];
+});
+
+check('a stale cron snapshot cannot charge a month twice', [
+    [95.0, '-5 Monthly payment DID 5550001, Old credit 100'],
+    [[13, 1]],
+], function () use ($branches) {
+    resetData();
+    addDid(1, CUSTOMER, $branches['past the due date'], 12);
+    $staleDidUse = DidUse::model()->findByPk(1);
+    runCommand();
+    $command = new DidCheckCommand('didcheck', null);
+    $charge = new ReflectionMethod($command, 'chargeMonthlyDid');
+    $charge->invoke($command, $staleDidUse, RESELLER);
+    return [account(RESELLER), dids()];
 });
 
 setConfig('charge_did_services_before_due_date', 0);
