@@ -118,13 +118,7 @@ class DidCheckCommand extends ConsoleCommand
                                 $didUse->month_payed++;
                                 $didUse->save();
 
-                                //adiciona a recarga e pagamento
-                                $modelRefill              = new Refill();
-                                $modelRefill->id_user     = $id_agent;
-                                $modelRefill->credit      = $didUse->idDid->fixrate;
-                                $modelRefill->description = $description;
-                                $modelRefill->payment     = 1;
-                                $modelRefill->save();
+                                UserCreditManager::releaseUserCredit($id_agent, $didUse->idDid->fixrate, $description, 0);
 
                                 $mail = new Mail(Mail::$TYPE_DID_PAID, $didUse->id_user, $id_agent);
                                 $mail->replaceInEmail(Mail::$BALANCE_REMAINING_KEY, $didUse->idUser->credit - $didUse->idDid->fixrate);
@@ -207,13 +201,7 @@ class DidCheckCommand extends ConsoleCommand
                             $didUse->month_payed++;
                             $didUse->save();
 
-                            //adiciona a recarga e pagamento
-                            $modelRefill              = new Refill();
-                            $modelRefill->id_user     = $id_agent;
-                            $modelRefill->credit      = $didUse->idDid->fixrate;
-                            $modelRefill->description = $description;
-                            $modelRefill->payment     = 1;
-                            $modelRefill->save();
+                            UserCreditManager::releaseUserCredit($id_agent, $didUse->idDid->fixrate, $description, 0);
 
                             $mail = new Mail(Mail::$TYPE_DID_PAID, $didUse->id_user, $id_agent);
                             $mail->replaceInEmail(Mail::$BALANCE_REMAINING_KEY, $didUse->idUser->credit - $didUse->idDid->fixrate);

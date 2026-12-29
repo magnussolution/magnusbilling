@@ -27,6 +27,9 @@ migration instructions remain authoritative for deployment.
 
 ### Fixed
 
+- Charge the monthly DID fee to the reseller's balance for DIDs assigned to a
+  reseller's customer. The `didcheck` cron marked the month as paid and logged a
+  positive refill for the reseller without deducting anything.
 - Fix PHP 8 errors that made `call0800Web/callback`, `sms/send`, and
   `buyCredit/method` with the `l` parameter return HTTP 500.
 - Restrict inbound identification to the provider IP for static PJSIP trunks
