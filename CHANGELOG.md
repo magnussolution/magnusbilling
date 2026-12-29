@@ -27,6 +27,9 @@ migration instructions remain authoritative for deployment.
 
 ### Fixed
 
+- Debit monthly DID fees from the reseller for DIDs assigned to their customers.
+  Save the debit, ledger entry, and paid month in one transaction for both
+  reseller and direct customer charges.
 - Fix PHP 8 errors that made `call0800Web/callback`, `sms/send`, and
   `buyCredit/method` with the `l` parameter return HTTP 500.
 - Restrict inbound identification to the provider IP for static PJSIP trunks
