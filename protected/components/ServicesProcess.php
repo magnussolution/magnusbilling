@@ -114,16 +114,13 @@ class ServicesProcess
 
         if ($data > date("Y-m-d")) {
 
+            $nextDueDate = strtotime($data);
             $month_payed = $modelServicesUse->month_payed - 1;
             //data do ultimo vencimento
-            $data = date("Y-m-d H:i:s", strtotime(date("Y-m-d H:i:s", strtotime($modelServicesUse->reservationdate)) . " +$month_payed month"));
+            $lastDueDate = strtotime(date("Y-m-d H:i:s", strtotime($modelServicesUse->reservationdate)) . " +$month_payed month");
 
-            $secondsUsedThisMonth = time() - strtotime($data);
-
-            $secondsInMonth = 60 * 60 * 24 * date('t');
-            $pricePerSecond = $modelServicesUse->idServices->price / $secondsInMonth;
-
-            return $modelServicesUse->idServices->price - ($pricePerSecond * $secondsUsedThisMonth);
+            //unused share of the period between the last and the next due date
+            return $modelServicesUse->idServices->price * ($nextDueDate - time()) / ($nextDueDate - $lastDueDate);
         } elseif ($data == date("Y-m-d")) {
             return 0;
             //echo 'vence Hoje';
