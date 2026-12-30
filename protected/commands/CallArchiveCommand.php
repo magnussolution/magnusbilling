@@ -34,7 +34,7 @@ class CallArchiveCommand extends ConsoleCommand
 
 
             if ($table == 'pkg_cdr') {
-                $func_fields = "id_user, id_plan, id_prefix, id_trunk, uniqueid, starttime, sessiontime, calledstation, sessionbill, sipiax, src, buycost, real_sessiontime, terminatecauseid, agent_bill";
+                $func_fields = "id_user, id_plan, id_prefix, id_trunk, uniqueid, starttime, sessiontime, calledstation, sessionbill, sipiax, src, buycost, real_sessiontime, terminatecauseid, agent_bill, callerid";
                 $condition = 'starttime < "' . date("Y-m-d", strtotime(date("Y-m-d") . "-$prior_x_month month")) . ' 00:00:00"';
             } else {
                 $func_fields = "id_user, id_plan, id_prefix, id_trunk, uniqueid, starttime, calledstation, sipiax, src, terminatecauseid";
@@ -56,10 +56,7 @@ class CallArchiveCommand extends ConsoleCommand
             for ($i = 0; $i < $loop; $i++) {
                 echo "New insert \n";
                 $sql = "INSERT INTO " . $table . "_archive ($func_fields) SELECT $func_fields FROM " . $table . " WHERE $condition";
-                try {
-                    Yii::app()->db->createCommand($sql)->execute();
-                } catch (Exception $e) {
-                }
+                Yii::app()->db->createCommand($sql)->execute();
                 $sql = "DELETE FROM $table WHERE $condition";
                 Yii::app()->db->createCommand($sql)->execute();
                 sleep(60);

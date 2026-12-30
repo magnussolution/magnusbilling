@@ -681,6 +681,7 @@ CREATE TABLE `pkg_cdr_archive` (
   `real_sessiontime` int DEFAULT NULL,
   `terminatecauseid` int DEFAULT '1',
   `agent_bill` decimal(15,5) DEFAULT '0.00000',
+  `callerid` varchar(40) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
 /*!40101 SET character_set_client = @saved_cs_client */;

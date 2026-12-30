@@ -114,21 +114,17 @@ class Util
 
     public static function generatePinCallingcard()
     {
-        $existsVoucher = true;
-        while ($existsVoucher) {
-            $randVoucher = Util::generateVoucherCode();
-            $sql         = "SELECT count(id) FROM pkg_voucher
-            WHERE BINARY voucher = :randVoucher OR (SELECT count(id) FROM pkg_user WHERE BINARY callingcard_pin = :randVoucher) > 0";
-            $command = Yii::app()->db->createCommand($sql);
-            $command->bindValue(":randVoucher", $randVoucher, PDO::PARAM_STR);
-            $countVoucher = (int) $command->queryScalar();
+        $sql = "SELECT EXISTS (SELECT 1 FROM pkg_user WHERE callingcard_pin = :userPin)
+            OR EXISTS (SELECT 1 FROM pkg_voucher WHERE BINARY voucher = :voucherPin)";
+        $command = Yii::app()->db->createCommand($sql);
 
-            if ($countVoucher === 0) {
-                $existsVoucher = false;
-                break;
-            }
-        }
-        return $randVoucher;
+        do {
+            $pin = (string) random_int(100000, 999999);
+            $command->bindValue(':userPin', (int) $pin, PDO::PARAM_INT);
+            $command->bindValue(':voucherPin', $pin, PDO::PARAM_STR);
+        } while ((int) $command->queryScalar() !== 0);
+
+        return $pin;
     }
 
     public static function generateTechPrefix()

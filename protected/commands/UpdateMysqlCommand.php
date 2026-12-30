@@ -893,6 +893,24 @@ class UpdateMysqlCommand extends CConsoleCommand
             $version = '8.0.0.30';
             $this->update($version);
         }
+
+        if ($version == '8.0.0.30') {
+            $this->logMessage('Applying database migration 8.0.0.30 -> 8.0.0.31 for archived CDR caller ID.');
+            if (! $this->columnExists('pkg_cdr_archive', 'callerid')) {
+                $lockWaitTimeout = (int) Yii::app()->db->createCommand('SELECT @@SESSION.lock_wait_timeout')->queryScalar();
+                $this->executeDB('SET SESSION lock_wait_timeout = 5');
+                try {
+                    // Require a metadata-only change even on large archives.
+                    $this->executeDB('ALTER TABLE `pkg_cdr_archive`
+                        ADD COLUMN `callerid` VARCHAR(40) DEFAULT NULL, ALGORITHM=INSTANT');
+                } finally {
+                    $this->executeDB('SET SESSION lock_wait_timeout = ' . $lockWaitTimeout);
+                }
+            }
+
+            $version = '8.0.0.31';
+            $this->update($version);
+        }
     }
 
 
