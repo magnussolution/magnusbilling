@@ -20,7 +20,7 @@ abstract class CallSummaryPrefixController extends Controller
         ],
     ];
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (!Yii::app()->session['isAdmin']) {
             echo json_encode([
@@ -30,7 +30,7 @@ abstract class CallSummaryPrefixController extends Controller
             ]);
             return;
         }
-        parent::actionRead($asJson, $condition);
+        parent::actionRead();
     }
 
     public function recordsExtraSum($records = [])

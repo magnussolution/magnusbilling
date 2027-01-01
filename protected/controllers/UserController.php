@@ -183,6 +183,15 @@ class UserController extends Controller
 
     public function beforeSave($values)
     {
+        unset($values['google_authenticator_key']);
+        if (!$this->isNewRecord) {
+            foreach (['password', 'callingcard_pin'] as $field) {
+                if (($values[$field] ?? '') === '') {
+                    unset($values[$field]);
+                }
+            }
+        }
+
         $this->checkAgentPlan($values);
 
         $this->checkAdminPermissionAction($values, 'u');
@@ -233,7 +242,10 @@ class UserController extends Controller
             $idUserType = $groupType->id_user_type;
 
             if (Yii::app()->session['isAdmin'] == true && $idUserType == 1) {
-                $values['password'] = sha1($values['password']);
+                if (!User::canHashAdministratorPassword($values['password'] ?? null)) {
+                    $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+                }
+                $values['password'] = password_hash($values['password'], PASSWORD_DEFAULT);
             }
 
             if (Yii::app()->session['user_type'] == 2) {

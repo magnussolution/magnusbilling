@@ -45,7 +45,7 @@ class ModuleController extends Controller
     public function actionReadTree()
     {
 
-        $res            = $this->actionRead(false);
+        $res            = $this->readRecords(false);
         $modules        = $res['rows'];
         $result['rows'] = $this->getModuleTree($modules);
         echo CCJSON::encode($result);

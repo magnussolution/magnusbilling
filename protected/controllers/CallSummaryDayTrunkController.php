@@ -39,7 +39,7 @@ class CallSummaryDayTrunkController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (!Yii::app()->session['isAdmin']) {
             echo json_encode(array(

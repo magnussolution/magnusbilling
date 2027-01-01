@@ -44,14 +44,14 @@ class CallOnLineController extends Controller
         }
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
 
         //altera o sort se for a coluna idUsercredit.
         if (isset($_GET['sort']) && $_GET['sort'] === 'idUsercredit') {
             $_GET['sort'] = '';
         }
-        return parent::actionRead($asJson = true, $condition = null);
+        return parent::actionRead();
     }
 
     public function actionGetChannelDetails()

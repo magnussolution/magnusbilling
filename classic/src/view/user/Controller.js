@@ -81,6 +81,7 @@ Ext.define('MBilling.view.user.Controller', {
         me.callParent(arguments);
         fieldGroupAgent['hide']();
         fieldPasswordGen.setVisible(true);
+        fieldPasswordGen.setAllowBlank(false);
         Ext.Ajax.request({
             url: 'index.php/user/getNewPassword',
             scope: me,
@@ -112,7 +113,6 @@ Ext.define('MBilling.view.user.Controller', {
             record = me.list.getSelectionModel().getSelection()[0];
         fieldUsername = record.get('username'),
             fieldGroupAgent = record.get('id_group_agent'),
-            fieldPassword = record.get('password'),
             fieldPlan = record.get('id_plan'),
             fieldPrefixLocal = record.get('prefix_local'),
             fieldTypepaid = record.get('typepaid'),
@@ -123,8 +123,6 @@ Ext.define('MBilling.view.user.Controller', {
             fieldCallshop = record.get('callshop'),
             fieldLock_pin = record.get('lock_pin'),
             fieldRestriction = record.get('restriction'),
-            fieldPasswordGen = record.get('password'),
-            fieldCallingcard_pin = record.get('callingcard_pin'),
             fieldGroupAgent = me.formPanel.getForm().findField('id_group_agent'),
             fieldGroup = me.formPanel.getForm().findField('id_group');
         me.lookupReference('personalData').show();
@@ -144,6 +142,10 @@ Ext.define('MBilling.view.user.Controller', {
             }
         };
         me.callParent(arguments);
+        var passwordField = me.formPanel.getForm().findField('password');
+        passwordField.setValue('');
+        passwordField.setAllowBlank(true);
+        me.formPanel.getForm().findField('callingcard_pin').setValue(null);
         me.onGetUserType(record.get('id_group'), function(result) {
             me.formPanel.getForm().findField('password').setVisible(!result);
             me.formPanel.getForm().findField('id_plan').setVisible(!result);

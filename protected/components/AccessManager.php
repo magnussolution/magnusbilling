@@ -97,7 +97,7 @@ class AccessManager
         return $modelSip;
     }
 
-    public function checkAccessLogin($user, $pass)
+    public static function checkAccessLogin($user, $pass)
     {
         $filterUser = '((s.username COLLATE utf8_bin = :key OR s.email COLLATE utf8_bin = :key) AND UPPER(SHA1(s.password)) = :key1)';
         $filterSip  = '(t.name COLLATE utf8_bin = :key AND UPPER(SHA1(t.secret)) = :key1 )';

@@ -28,7 +28,7 @@ class CampaignReportController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
 
         $filter = isset($_GET['filter']) ? json_decode($_GET['filter']) : null;

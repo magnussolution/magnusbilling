@@ -324,7 +324,7 @@ class SipTraceController extends Controller
     }
 
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
 
         $modelServers = Servers::model()->findAll('status = 1');

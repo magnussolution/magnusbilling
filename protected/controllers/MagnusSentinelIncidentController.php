@@ -14,7 +14,7 @@ class MagnusSentinelIncidentController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         $this->runReadAction('listIncidents');
     }

@@ -32,9 +32,34 @@ class GAuthenticatorController extends Controller
         parent::init();
     }
 
+    public function getAttributesModels($models, $itemsExtras = [])
+    {
+        $rows = parent::getAttributesModels($models, $itemsExtras);
+        foreach ($models as $key => $model) {
+            $rows[$key]['hasAuthenticatorSecret'] = strlen((string) $model->google_authenticator_key) > 5;
+        }
+        return $rows;
+    }
+
+    public function actionSave()
+    {
+        $values = $this->getAttributesRequest();
+        if (!Yii::app()->session['isAdmin'] || empty($values['id']) || !is_scalar($values['id'])
+            || !empty($_POST['filter'])) {
+            $this->sendError('Invalid or unauthorized record.', [], 403);
+        }
+        parent::actionSave();
+    }
+
     public function beforeSave($values)
     {
-        $modelUser = User::model()->findByPk((int) $values['id']);
+        unset($values['google_authenticator_key']);
+        $params = [':id' => (int) $values['id']];
+        $scope = $this->scopedUserCondition('t.id', $params);
+        $modelUser = User::model()->find('t.id = :id AND (' . $scope . ')', $params);
+        if (!$modelUser) {
+            $this->sendError('Invalid or unauthorized record.', [], 403);
+        }
 
         //try disable token from account
         if ($values['googleAuthenticator_enable'] != 1 && strlen($modelUser->google_authenticator_key) > 5) {

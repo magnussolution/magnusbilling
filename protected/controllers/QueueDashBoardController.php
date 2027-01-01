@@ -31,10 +31,10 @@ class QueueDashBoardController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         $this->getQueue();
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
     }
 
     public function extraFilterCustomClient($filter)

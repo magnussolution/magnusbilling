@@ -33,7 +33,7 @@ class BackupController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (Yii::app()->session['isAdmin'] != true || ! Yii::app()->session['id_user']) {
             exit;

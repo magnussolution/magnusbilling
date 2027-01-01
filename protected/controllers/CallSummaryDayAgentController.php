@@ -34,7 +34,7 @@ class CallSummaryDayAgentController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (Yii::app()->session['isClient']) {
             echo json_encode(array(

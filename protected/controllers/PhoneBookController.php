@@ -59,12 +59,12 @@ class PhoneBookController extends Controller
         return $filter;
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         $filter       = isset($_REQUEST['filter']) ? $_REQUEST['filter'] : null;
         $filter       = $this->createCondition(json_decode($filter));
         $this->filter =  ! preg_match("/status/", $filter) ? ' AND status = 1' : '';
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
     }
 
 }

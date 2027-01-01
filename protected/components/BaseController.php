@@ -8,6 +8,8 @@
  */
 class BaseController extends CController
 {
+    private const USER_CREDENTIAL_FIELDS = ['password', 'google_authenticator_key', 'callingcard_pin', 'loginkey'];
+
     public $success = true;
     public $msg;
     public $select = '*';
@@ -117,7 +119,6 @@ class BaseController extends CController
         if ($modelLogUsers > 2) {
             Yii::log($this->controllerName, 'error');
             Yii::log(print_r($_SERVER, true), 'error');
-            Yii::log(print_r($_REQUEST, true), 'error');
             Yii::log(Yii::app()->session['id_user'] . ' ' . Yii::app()->session['username'], 'error');
             Yii::app()->session->clear();
             Yii::app()->session->destroy();
@@ -363,6 +364,9 @@ class BaseController extends CController
             if ($this->sort && !preg_match('/^[a-zA-Z0-9_\.]+( (ASC|DESC))?(,\s*[a-zA-Z0-9_\.]+( (ASC|DESC))?)*$/i', trim($this->sort))) {
                 $this->sendError('Invalid sorting parameters.');
             }
+            if ($this->usesUserTable() && $this->containsUserCredentialField($this->sort ?? '')) {
+                $this->sendError('Invalid sorting parameters.', [], 400);
+            }
         } else {
             $this->sort = $this->attributeOrder;
         }
@@ -491,7 +495,12 @@ class BaseController extends CController
     /**
      * Lista os registros da model
      */
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
+    {
+        $this->readRecords();
+    }
+
+    protected function readRecords($asJson = true, $condition = null)
     {
         $this->checkActionAccess([], $this->instanceModel->getModule(), 'canRead');
 
@@ -542,7 +551,7 @@ class BaseController extends CController
 
     private function showAdminLog()
     {
-        if (Yii::app()->session['isAdmin'] == true && isset($_GET['log'])) {
+        if (Yii::app()->session['isAdmin'] == true && isset($_GET['log']) && !$this->usesUserTable()) {
 
             SqlInject::sanitize($this->select);
             SqlInject::sanitize($this->join);
@@ -730,6 +739,9 @@ class BaseController extends CController
                 //insert in log table
                 $logValues = $values;
                 unset($logValues['proxypay_key']);
+                if ($this->usesUserTable()) {
+                    $logValues = array_diff_key($logValues, array_flip(self::USER_CREDENTIAL_FIELDS));
+                }
                 MagnusLog::insertLOG($id && $id > 0 ? 2 : 4, 'Module: ' . $module . '  ' . json_encode($logValues));
             } else {
                 $this->nameMsg = $this->nameMsgErrors;
@@ -1534,7 +1546,7 @@ class BaseController extends CController
         $attributes = [];
         $namePk     = $this->abstractModel->primaryKey();
         foreach ($models as $key => $item) {
-            $attributes[$key] = $item->attributes;
+            $attributes[$key] = $this->recordOutputAttributes($item);
 
             if (isset(Yii::app()->session['isClient']) && Yii::app()->session['isClient']) {
                 foreach ($this->fieldsInvisibleClient as $field) {
@@ -1561,7 +1573,7 @@ class BaseController extends CController
                         $attributesSubRecords = [];
 
                         foreach ($resultSubRecords as $itemModelSubRecords) {
-                            $attributesSubRecords = $itemModelSubRecords->attributes;
+                            $attributesSubRecords = $this->recordOutputAttributes($itemModelSubRecords);
 
                             foreach ($this->extraValuesOtherRelated as $relationSubRecord => $fieldsSubRecord) {
                                 $arrFieldsSubRecord = explode(',', $fieldsSubRecord);
@@ -1574,7 +1586,7 @@ class BaseController extends CController
                         }
                     } else {
                         foreach ($resultSubRecords as $modelSubRecords) {
-                            array_push($subRecords, $modelSubRecords->attributes);
+                        array_push($subRecords, $this->recordOutputAttributes($modelSubRecords));
                         }
                     }
                 } else {
@@ -1594,8 +1606,13 @@ class BaseController extends CController
 
             foreach ($itemsExtras as $relation => $fields) {
                 $arrFields = explode(',', $fields);
+                $related = $item->$relation;
                 foreach ($arrFields as $field) {
-                    $attributes[$key][$relation . $field] = $item->$relation ? $item->$relation->$field : null;
+                    if ($related instanceof CActiveRecord && $related->tableName() === 'pkg_user'
+                        && in_array($field, self::USER_CREDENTIAL_FIELDS, true)) {
+                        continue;
+                    }
+                    $attributes[$key][$relation . $field] = $related ? $related->$field : null;
                 }
             }
         }
@@ -1732,6 +1749,9 @@ class BaseController extends CController
                 $checkModel = new $modelCheck;
                 $checkbstractModel = $checkModel::model();
                 $allowedCols = array_keys($checkbstractModel::model()->getMetaData()->columns);
+                if ($checkModel->tableName() === 'pkg_user' && $this->containsUserCredentialField($field)) {
+                    $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+                }
                 if (!in_array($dataCheck[1], $allowedCols, true)) {
                     Yii::log($this->controllerName, 'error');
                     Yii::log(print_r($_SERVER, true), 'error');
@@ -1749,6 +1769,8 @@ class BaseController extends CController
                     ]);
                     exit;
                 }
+            } else if ($this->usesUserTable() && $this->containsUserCredentialField($field)) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
             } else if (!in_array($field, $allowedCols, true)) {
 
                 if (Yii::app()->controller->id == 'diddestination' && $this->actionName == 'bulkdestinatintion') {
@@ -2177,6 +2199,9 @@ class BaseController extends CController
 
         foreach ($columns as $column) {
             $fieldName = $column['dataIndex'];
+            if ($this->usesUserTable() && $this->containsUserCredentialField($fieldName)) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
             if (!preg_match('/^[a-zA-Z0-9_\\.]+$/', $fieldName)) {
                 exit;
             }
@@ -2360,6 +2385,25 @@ class BaseController extends CController
     public function removeColumns($columns)
     {
         return $columns;
+    }
+
+    private function usesUserTable()
+    {
+        return $this->abstractModel instanceof CActiveRecord && $this->abstractModel->tableName() === 'pkg_user';
+    }
+
+    private function recordOutputAttributes($record)
+    {
+        $attributes = $record->attributes;
+        if ($record instanceof CActiveRecord && $record->tableName() === 'pkg_user') {
+            return array_diff_key($attributes, array_flip(self::USER_CREDENTIAL_FIELDS));
+        }
+        return $attributes;
+    }
+
+    private function containsUserCredentialField($expression)
+    {
+        return preg_match('/\b(' . implode('|', self::USER_CREDENTIAL_FIELDS) . ')\b/i', $expression) === 1;
     }
 
     protected function scopedUserCondition($column, &$params)

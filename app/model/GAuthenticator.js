@@ -27,8 +27,8 @@ Ext.define('MBilling.model.GAuthenticator', {
         name: 'googleAuthenticator_enable',
         type: 'int'
     }, {
-        name: 'google_authenticator_key',
-        type: 'string'
+        name: 'hasAuthenticatorSecret',
+        type: 'boolean'
     }, {
         name: 'code',
         type: 'string'

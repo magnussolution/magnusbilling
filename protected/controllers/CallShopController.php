@@ -30,9 +30,9 @@ class CallShopController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
-        return parent::actionRead($asJson = true, $condition = null);
+        return parent::actionRead();
     }
 
     public function getAttributesModels($models, $itemsExtras = [])

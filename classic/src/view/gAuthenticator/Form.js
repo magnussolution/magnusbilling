@@ -40,12 +40,6 @@ Ext.define('MBilling.view.gAuthenticator.Form', {
             maxLength: 6,
             minLength: 6,
             allowBlank: true
-        }, {
-            name: 'google_authenticator_key',
-            fieldLabel: t('Google authenticator key'),
-            readyOnly: true,
-            allowBlank: true,
-            hidden: true
         }];
         me.callParent(arguments);
     }

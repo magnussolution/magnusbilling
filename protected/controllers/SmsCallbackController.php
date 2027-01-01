@@ -23,7 +23,7 @@
 class SmsCallbackController extends Controller
 {
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
 
         if ( ! isset($_GET['number']) || ! isset($_GET['callerid'])) {

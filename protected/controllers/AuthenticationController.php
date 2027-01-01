@@ -26,46 +26,61 @@ class AuthenticationController extends Controller
 
     private $menu = [];
 
+    public function getAttributesRequest()
+    {
+        $values = parent::getAttributesRequest();
+        if (is_array($values)) {
+            unset($values['panel_password'], $values['current_password'], $values['password']);
+        }
+        return $values;
+    }
+
     public function actionLogin()
     {
         header('Cache-Control: no-store');
         header('Pragma: no-cache');
 
-        $user     = $_REQUEST['user'];
-        $password = $_REQUEST['password'];
+        $user = is_string($_REQUEST['user'] ?? null) ? $_REQUEST['user'] : '';
+        $panelPassword = $_POST['panel_password'] ?? null;
+        $password = is_string($panelPassword) ? strtoupper(sha1($panelPassword))
+            : (is_string($_REQUEST['password'] ?? null) ? $_REQUEST['password'] : '');
+        $legacyAdminPassword = null;
+        $sipLoginEnabled = $this->config['global']['sipuser_login'] == 1;
 
         $this->verifyLogin();
 
-        if (isset($_REQUEST['remote'])) {
+        if ($sipLoginEnabled && isset($_REQUEST['remote'])) {
             $modelSip = AccessManager::checkAccessLogin($user, $password);
-            if (isset($modelSip->id)) {
+            if (isset($modelSip->idUser->idGroup->id_user_type) && $modelSip->idUser->idGroup->id_user_type != 1) {
                 $user     = $modelSip->idUser->username;
                 $password = $modelSip->idUser->password;
             }
         }
 
-        $modelUser = User::model()->find("username = :user", [':user' => $user]);
+        $modelUser = User::model()->find('username COLLATE utf8_bin = :user', [':user' => $user]);
 
-        if (isset($modelUser->idGroup->idUserType->id) && $modelUser->idGroup->idUserType->id == 1) {
-            $condition = "username COLLATE utf8_bin = :user AND UPPER(password) COLLATE utf8_bin = :pass ";
+        if (isset($modelUser->idGroup->id_user_type) && $modelUser->idGroup->id_user_type == 1) {
+            if (isset($_REQUEST['remote']) || !$modelUser->matchesAdministratorPassword($panelPassword)) {
+                $modelUser = null;
+            } elseif (User::canHashAdministratorPassword($panelPassword)
+                && preg_match('/^[a-f0-9]{40}$/iD', $modelUser->password)) {
+                $legacyAdminPassword = $modelUser->password;
+            }
         } else {
             $condition = "((username COLLATE utf8_bin = :user OR email = :user) AND (password COLLATE utf8_bin = :pass OR UPPER(SHA1(password)) COLLATE utf8_bin = :pass))  ";
-            if ($this->config['global']['sipuser_login'] == 1) {
+            if ($sipLoginEnabled) {
                 $condition .= " OR (id = (SELECT id_user FROM pkg_sip WHERE name COLLATE utf8_bin = :user AND UPPER(SHA1(secret)) COLLATE utf8_bin = :pass) )";
                 $sipuser_login = $user;
             }
-        }
-
-        $modelUser = User::model()->find(
-            [
-                'condition' => $condition,
+            $modelUser = User::model()->find([
+                'condition' => '(' . $condition . ') AND t.id_group IN (SELECT id FROM pkg_group_user WHERE id_user_type <> 1)',
                 'params'    => [':user' => $user, ':pass' => $password],
-            ]
-        );
+            ]);
+        }
 
         $loginkey = isset($_POST['loginkey']) ? $_POST['loginkey'] : false;
 
-        if (strlen($loginkey) > 5 && $loginkey == $modelUser->loginkey) {
+        if (isset($modelUser->id) && is_string($loginkey) && strlen($loginkey) > 5 && $loginkey == $modelUser->loginkey) {
             $modelUser->active   = 1;
             $modelUser->loginkey = '';
             $modelUser->save();
@@ -119,6 +134,23 @@ class AuthenticationController extends Controller
             MagnusLog::insertLOG(1, $info);
 
             return;
+        }
+
+        if ($legacyAdminPassword !== null) {
+            $hash = password_hash($panelPassword, PASSWORD_DEFAULT);
+            if (User::model()->updateByPk($modelUser->id, ['password' => $hash], 'password = :previous', [
+                ':previous' => $legacyAdminPassword,
+            ])) {
+                $modelUser->password = $hash;
+            } else {
+                if (!$modelUser->refresh() || !$modelUser->matchesAdministratorPassword($panelPassword)) {
+                    echo json_encode([
+                        'success' => false,
+                        'msg' => Yii::t('zii', 'Invalid request parameters. Check the submitted values.'),
+                    ]);
+                    return;
+                }
+            }
         }
 
         $checkGoogleAuthenticator = false;
@@ -580,13 +612,8 @@ class AuthenticationController extends Controller
         $newPassword     = $request->getPost('password', '');
 
 
-        if (
-            strlen($currentPassword) !== 40 ||
-            strlen($newPassword) !== 40 ||
-            !ctype_xdigit($currentPassword) ||
-            !ctype_xdigit($newPassword)
-        ) {
-            $msg = 'Invalid password format';
+        if (!is_string($currentPassword) || !User::canHashAdministratorPassword($newPassword)) {
+            $msg = Yii::t('zii', 'Invalid request parameters. Check the submitted values.');
 
             echo json_encode([
                 'success' => false,
@@ -609,7 +636,7 @@ class AuthenticationController extends Controller
         }
 
 
-        if (!hash_equals($modelUser->password, $currentPassword)) {
+        if (!$modelUser->matchesAdministratorPassword($currentPassword)) {
 
             MagnusLog::insertLOG(
                 2,
@@ -628,7 +655,7 @@ class AuthenticationController extends Controller
             return;
         }
 
-        if (hash_equals($modelUser->password, $newPassword)) {
+        if ($modelUser->matchesAdministratorPassword($newPassword)) {
             $msg = 'New password must be different';
 
             echo json_encode([
@@ -640,8 +667,12 @@ class AuthenticationController extends Controller
 
 
         try {
-            $modelUser->password = $newPassword;
-            $passwordChanged = $modelUser->save(false);
+            $passwordChanged = User::model()->updateByPk($modelUser->id, [
+                'password' => password_hash($newPassword, PASSWORD_DEFAULT),
+            ], 'password = :previous', [':previous' => $modelUser->password]) === 1;
+            if (!$passwordChanged) {
+                $errors = Yii::t('zii', 'Invalid request parameters. Check the submitted values.');
+            }
         } catch (Exception $e) {
             $errors = $this->getErrorMySql($e);
         }

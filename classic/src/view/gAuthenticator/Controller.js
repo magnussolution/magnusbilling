@@ -35,11 +35,11 @@ Ext.define('MBilling.view.gAuthenticator.Controller', {
     },
     showFieldsRelated: function(showFields) {
         var me = this,
-            fields = me.formPanel.getForm().getFields(),
-            fieldGoogleAuthenticator_enable = me.formPanel.getForm().findField('googleAuthenticator_enable'),
-            fieldGoogle_authenticator_key = me.formPanel.getForm().findField('google_authenticator_key'),
-            fieldCode = me.formPanel.getForm().findField('code')
-        if (fieldGoogleAuthenticator_enable.value != 1 && fieldGoogle_authenticator_key.value.length > 5) {
+            form = me.formPanel.getForm(),
+            fieldGoogleAuthenticator_enable = form.findField('googleAuthenticator_enable'),
+            fieldCode = form.findField('code'),
+            record = form.getRecord();
+        if (fieldGoogleAuthenticator_enable.value != 1 && record && record.get('hasAuthenticatorSecret')) {
             fieldCode.setVisible(true);
             fieldCode.allowBlank = false;
         } else {

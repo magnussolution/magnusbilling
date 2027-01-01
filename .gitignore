@@ -104,3 +104,4 @@ resources/ia_agent/README.md
 !/protected/tests/
 /protected/tests/*
 !/protected/tests/DidCheckResellerTest.php
+!/protected/tests/AccountReadSecurityTest.php

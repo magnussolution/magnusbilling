@@ -171,7 +171,7 @@ class DidController extends Controller
     public function actionReadBuy()
     {
         $condition = 'reserved = 0 AND activated = 1';
-        parent::actionRead($asJson = true, $condition);
+        $this->readRecords(true, $condition);
     }
 
     public function actionBuyBulk()
@@ -378,14 +378,14 @@ class DidController extends Controller
         return User::model()->findBySql($sql, $params);
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         //altera o sort se for a coluna username.
         if (isset($_GET['sort']) && $_GET['sort'] === 'username') {
             $_GET['sort'] = 'id_user';
         }
 
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
     }
 
     public function beforeSave($values)

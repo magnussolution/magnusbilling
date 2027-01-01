@@ -13,7 +13,7 @@ class MagnusLog
         if (preg_match('/\b(inject|Variable to long)\b/i', $description)) {
             file_put_contents(
                 Yii::getPathOfAlias('application.runtime') . '/sql_inject.log',
-                date('Y-m-d H:i:s') . ' - ' . $description . print_r($_REQUEST, true) .   "\n",
+                date('Y-m-d H:i:s') . ' - ' . $description . "\n",
                 FILE_APPEND
             );
         }

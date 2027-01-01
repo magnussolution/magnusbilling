@@ -10,11 +10,8 @@ Ext.define('MBilling.view.main.ChangePasswordController', {
             view = me.getView(),
             btnSave = me.lookupReference('saveChangePass'),
             formPanel = me.lookupReference('formChangePass'),
-            fieldPassword = formPanel.getForm().findField('password');
-        fieldCurrentPassword = formPanel.getForm().findField('current_password');
-        values = Ext.apply(formPanel.getValues(), {
-            current_password: Helper.Util.sha1(fieldCurrentPassword.getValue())
-        });
+            fieldPassword = formPanel.getForm().findField('password'),
+            fieldCurrentPassword = formPanel.getForm().findField('current_password');
         if (!formPanel.isValid()) {
             Ext.ux.Alert.alert(view.titleWarning, view.msgFormInvalid, 'warning');
             return;
@@ -27,12 +24,11 @@ Ext.define('MBilling.view.main.ChangePasswordController', {
             Ext.ux.Alert.alert(view.titleWarning, "New password cantain invalid caracter", 'warning');
             return;
         }
-        values.password = Helper.Util.sha1(fieldPassword.getValue());
         btnSave.disable();
         formPanel.setLoading();
         Ext.Ajax.request({
             url: 'index.php/authentication/changePassword',
-            params: values,
+            params: formPanel.getValues(),
             success: function(response) {
                 response = Ext.decode(response.responseText);
                 if (response.success) {

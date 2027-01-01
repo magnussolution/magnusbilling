@@ -64,12 +64,12 @@ class SipController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if ($_SERVER['HTTP_HOST'] != 'localhost') {
             $this->sipShowPeers = AsteriskAccess::getSipShowPeers();
         }
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
     }
 
     public function replaceOrder()

@@ -74,7 +74,7 @@ class CallSummaryCallShopController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         # recebe os parametros para o filtro
         $filter = isset($_GET['filter']) ? $_GET['filter'] : null;
@@ -86,7 +86,7 @@ class CallSummaryCallShopController extends Controller
         $limit                       = $limit > 31 ? $limit                       = 31 : $limit;
         $_GET[$this->nameParamLimit] = $limit;
 
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
 
     }
     public function recordsExtraSum($records = array())

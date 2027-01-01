@@ -46,7 +46,7 @@ class SmsController extends Controller
         return count($uri) === 2 && strtolower($uri[0]) === 'sms' && $action === 'send';
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (isset($_POST['referencia']) && Yii::app()->session['username'] == $_POST['username']) {
             $this->actionSendPost();

@@ -115,6 +115,25 @@ class User extends Model
         }
     }
 
+    public static function canHashAdministratorPassword($password)
+    {
+        return is_string($password) && $password !== '' && strlen($password) <= 72
+            && strpos($password, "\0") === false;
+    }
+
+    public function matchesAdministratorPassword($password)
+    {
+        if (!is_string($password) || $password === '' || strpos($password, "\0") !== false) {
+            return false;
+        }
+
+        if (preg_match('/^[a-f0-9]{40}$/iD', $this->password)) {
+            return hash_equals(strtolower($this->password), sha1($password));
+        }
+
+        return self::canHashAdministratorPassword($password) && password_verify($password, $this->password);
+    }
+
     public function beforeSave()
     {
         if ($this->getIsNewRecord()) {

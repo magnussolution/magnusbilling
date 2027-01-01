@@ -26,7 +26,7 @@ class RefillChartController extends Controller
         parent::init();
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         $this->checkActionAccess([], $this->instanceModel->getModule(), 'canRead');
 

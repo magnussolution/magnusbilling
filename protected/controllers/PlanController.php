@@ -170,13 +170,13 @@ class PlanController extends Controller
         return $filter;
     }
 
-    public function actionRead($asJson = true, $condition = null)
+    public function actionRead()
     {
         if (Yii::app()->session['isAdmin']) {
             $this->filter = ' AND id_user = 1';
         }
 
-        parent::actionRead($asJson = true, $condition = null);
+        parent::actionRead();
     }
 
     public function getAttributesRequest()
