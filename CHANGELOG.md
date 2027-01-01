@@ -12,7 +12,7 @@ migration instructions remain authoritative for deployment.
   account. Add a wallet line such as `XNO(NANO)=>nano_...` to the method's
   wallet list. The price comes from CoinGecko in the user's currency, and the
   `cryptocurrency` cron confirms the payment by reading the address from a
-  public Nano node (`https://node.somenano.com/proxy`) instead of the Binance
+  public Nano node (`https://rainstorm.city/api`) instead of the Binance
   deposit history, so no Binance API key is needed for XNO. Nano has no
   network fees. Apply migration 8.0.0.30 before enabling XNO. The payment
   table reserves the quoted amount per wallet for 30 minutes and records
