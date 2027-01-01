@@ -12,7 +12,7 @@
  */
 class NanoPayment
 {
-    const DEFAULT_RPC = 'https://node.somenano.com/proxy';
+    const DEFAULT_RPC = 'https://rainstorm.city/api';
     const RAW_DECIMALS = 30;
     const SHOWN_DECIMALS = 6;
     const USER_AGENT = 'MagnusBilling';
