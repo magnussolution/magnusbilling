@@ -434,7 +434,7 @@ class BaseController extends CController
         SqlInject::sanitize($this->filter);
 
         $criteria = new CDbCriteria();
-        $criteria->addCondition($this->filter);
+        $criteria->addCondition($this->scopeFilter($this->filter, $this->paramsFilter));
         if (strlen($this->trustedFilter)) {
             $criteria->addCondition($this->trustedFilter);
         }
@@ -474,7 +474,7 @@ class BaseController extends CController
             return $result[0]['Rows'];
         } else {
             $criteria = new CDbCriteria();
-            $criteria->addCondition($this->filter);
+            $criteria->addCondition($this->scopeFilter($this->filter, $this->paramsFilter));
             if (strlen($this->trustedFilter)) {
                 $criteria->addCondition($this->trustedFilter);
             }
@@ -559,7 +559,7 @@ class BaseController extends CController
             SqlInject::sanitize($this->group);
             SqlInject::sanitize($this->limit);
 
-            $where = $this->filter . ' ' . $this->trustedFilter;
+            $where = $this->scopeFilter($this->filter, $this->paramsFilter) . ' ' . $this->trustedFilter;
 
             $sql = "SELECT $this->select FROM  " . $this->abstractModel->tableName() . " t $this->join WHERE $where GROUP BY $this->group LIMIT $this->limit";
             try {
@@ -799,9 +799,9 @@ class BaseController extends CController
         }
         $this->checkActionAccess($values, $module, 'canUpdate');
         $this->isNewRecord = false;
-        // Tenant-scoped users and user-account changes must follow the normal save lifecycle.
+        // Scoped updates and records with ownership checks in beforeSave() need the normal save lifecycle.
         // Keep the established SQL batch path for other unrestricted administrator modules.
-        if (! Yii::app()->session['isAdmin'] || Yii::app()->session['adminLimitUsers'] || $module === 'user') {
+        if (! Yii::app()->session['isAdmin'] || Yii::app()->session['adminLimitUsers'] || in_array($module, ['user', 'phonenumber'], true)) {
             $this->saveBulkModels($ids, $values, $namePk);
             return;
         }
@@ -908,7 +908,10 @@ class BaseController extends CController
         $this->filter = '1';
         $this->paramsFilter = [];
         $this->applyFilterToLimitedAdmin();
-        $criteria = new CDbCriteria(['condition' => $this->filter, 'params' => $this->paramsFilter]);
+        $criteria = new CDbCriteria([
+            'condition' => $this->scopeFilter($this->filter, $this->paramsFilter),
+            'params' => $this->paramsFilter,
+        ]);
         $this->filter = $filter;
         $this->paramsFilter = $params;
         $models = $this->abstractModel->findAllByPk($ids, $criteria);
@@ -1036,7 +1039,7 @@ class BaseController extends CController
 
         $records = $this->abstractModel->findAll([
             'join'      => $this->join,
-            'condition' => $this->filter,
+            'condition' => $this->scopeFilter($this->filter, $this->paramsFilter),
             'with'      => $this->relationFilter,
             'params'    => $this->paramsFilter,
         ]);
@@ -1083,7 +1086,7 @@ class BaseController extends CController
         return new CDbCriteria([
             'select'    => $this->select,
             'join'      => $this->join,
-            'condition' => $this->filter,
+            'condition' => $this->scopeFilter($this->filter, $this->paramsFilter),
             'with'      => $this->relationFilter,
             'params'    => $this->paramsFilter,
             'order'     => $this->order,
@@ -1248,7 +1251,8 @@ class BaseController extends CController
         SqlInject::sanitize($this->filter);
         SqlInject::sanitize($header);
 
-        $sql = "SELECT " . substr($header, 0, -1) . " UNION ALL SELECT " . $this->getColumnsFromReport($columns) . " FROM " . $this->abstractModel->tableName() . " t $this->join WHERE $this->filter";
+        $where = $this->scopeFilter($this->filter, $this->paramsFilter);
+        $sql = "SELECT " . substr($header, 0, -1) . " UNION ALL SELECT " . $this->getColumnsFromReport($columns) . " FROM " . $this->abstractModel->tableName() . " t $this->join WHERE $where";
 
 
         $command = Yii::app()->db->createCommand($sql);
@@ -1335,7 +1339,8 @@ class BaseController extends CController
                 $this->convertRelationFilter();
                 SqlInject::sanitize($this->join);
                 SqlInject::sanitize($this->filter);
-                $sql     = 'DELETE t FROM ' . $this->abstractModel->tableName() . ' t ' . $this->join . ' WHERE ' . $this->filter;
+                $where = $this->scopeFilter($this->filter, $this->paramsFilter);
+                $sql     = 'DELETE t FROM ' . $this->abstractModel->tableName() . ' t ' . $this->join . ' WHERE ' . $where;
                 $command = Yii::app()->db->createCommand($sql);
                 foreach ($this->paramsFilter as $key => $value) {
                     $key = preg_replace('/^\:/', '', $key);
@@ -1358,7 +1363,7 @@ class BaseController extends CController
                 SqlInject::sanitize($this->filter);
 
                 $criteria = new CDbCriteria([
-                    'condition' => $this->filter,
+                    'condition' => $this->scopeFilter($this->filter, $this->paramsFilter),
                     'params'    => $this->paramsFilter,
                 ]);
 
@@ -1461,6 +1466,7 @@ class BaseController extends CController
         try {
             $criteria = new CDbCriteria();
             $criteria->addInCondition($namePk, $ids);
+            $criteria->condition = $this->scopeFilter($criteria->condition, $criteria->params);
             $this->success = $this->abstractModel->deleteAll($criteria);
         } catch (Exception $e) {
             $this->success = false;
@@ -1485,6 +1491,11 @@ class BaseController extends CController
             $this->nameSuccess => $this->success,
             $nameMsg           => $this->msg,
         ]);
+    }
+
+    protected function scopeFilter($filter, &$params)
+    {
+        return $filter;
     }
 
     public function beforeDestroy($values)
@@ -2435,15 +2446,15 @@ class BaseController extends CController
         return "$column = :scopeUser";
     }
 
-    protected function authorizedCsvTarget($model, $id, $ownerColumn)
+    protected function authorizedScopedTarget($model, $id, $ownerColumn)
     {
         if ((! is_string($id) && ! is_int($id)) || ! preg_match('/\A[1-9][0-9]{0,9}\z/', (string) $id)
             || $id > 2147483647) {
             $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
         }
-        $params = [':csvId' => (int) $id];
+        $params = [':targetId' => (int) $id];
         $scope = $this->scopedUserCondition($ownerColumn, $params);
-        if (! $model->exists("t.id = :csvId AND ($scope)", $params)) {
+        if (! $model->exists("t.id = :targetId AND ($scope)", $params)) {
             $this->sendError('Invalid or unauthorized record.', [], 403);
         }
         return (int) $id;
@@ -2490,7 +2501,7 @@ class BaseController extends CController
             }
             foreach ($additionalParams as &$param) {
                 if ($param['key'] === $key) {
-                    $param['value'] = $this->authorizedCsvTarget($class::model(), $param['value'], $owner);
+                    $param['value'] = $this->authorizedScopedTarget($class::model(), $param['value'], $owner);
                 }
             }
             unset($param);

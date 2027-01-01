@@ -80,11 +80,13 @@ class PhoneNumber extends Model
         return parent::beforeSave();
     }
 
-    public function reprocess($relationFilter, $paramsFilter)
+    public function reprocess($condition, $phonebookCondition, $params)
     {
-        $sql     = "UPDATE pkg_phonenumber t  JOIN pkg_phonebook idPhonebook ON t.id_phonebook = idPhonebook.id SET t.status = 1, t.try = 0 WHERE t.status = 2 AND " . $relationFilter['idPhonebook']['condition'];
-        $command = Yii::app()->db->createCommand($sql);
-        $command->bindValue(":p0", $paramsFilter['p0'], PDO::PARAM_STR);
-        $command->execute();
+        $sql = "UPDATE pkg_phonenumber AS t SET status = 1, try = 0
+            WHERE t.status = 2 AND ($condition) AND EXISTS (
+                SELECT 1 FROM pkg_phonebook idPhonebook
+                WHERE idPhonebook.id = t.id_phonebook AND ($phonebookCondition)
+            )";
+        Yii::app()->db->createCommand($sql)->execute($params);
     }
 }

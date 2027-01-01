@@ -41,46 +41,60 @@ class PhoneNumberController extends Controller
         parent::init();
     }
 
+    private const PHONEBOOK_OWNER = '(SELECT book.id_user FROM pkg_phonebook book WHERE book.id = id_phonebook)';
+
     public function applyFilterToLimitedAdmin()
     {
-        if (Yii::app()->session['user_type'] == 1 && Yii::app()->session['adminLimitUsers'] == true) {
-            $this->join .= ' JOIN pkg_user b ON g.id_user = b.id';
-            $this->filter .= " AND b.id_group IN (SELECT gug.id_group
-                                FROM pkg_group_user_group gug
-                                WHERE gug.id_group_user = :idgA0)";
-            $this->paramsFilter['idgA0'] = Yii::app()->session['id_group'];
-        }
+        // The owner resides on the phonebook and is checked in scopeFilter().
     }
 
-    public function extraFilterCustomAgent($filter)
+    public function extraFilterCustom($filter)
     {
-        //se é agente filtrar pelo user.id_user
-        if (array_key_exists('idPhonebook', $this->relationFilter)) {
-            $this->relationFilter['idPhonebook']['condition'] .= " AND idPhonebook.id_user IN (SELECT id FROM pkg_user WHERE id_user = :agfby )";
-        } else {
-            $this->relationFilter['idPhonebook'] = [
-                'condition' => "idPhonebook.id_user IN (SELECT id FROM pkg_user WHERE id_user = :agfby )",
-            ];
-        }
-        $this->paramsFilter[':agfby'] = Yii::app()->session['id_user'];
-
+        // Phone numbers use the phonebook scope for every role.
         return $filter;
     }
 
-    public function extraFilterCustomClient($filter)
+    protected function scopeFilter($filter, &$params)
     {
+        $scope = $this->scopedUserCondition(self::PHONEBOOK_OWNER, $params);
+        return "($filter) AND ($scope)";
+    }
 
-        if (array_key_exists('idPhonebook', $this->relationFilter)) {
-            $this->relationFilter['idPhonebook']['condition'] .= " AND idPhonebook.id_user LIKE :agfby";
-        } else {
-            $this->relationFilter['idPhonebook'] = [
-                'condition' => "idPhonebook.id_user LIKE :agfby",
-            ];
+    public function beforeSave($values)
+    {
+        if (!$this->isNewRecord) {
+            $this->authorizeNumber($values['id'] ?? null);
         }
+        if ($this->isNewRecord || array_key_exists('id_phonebook', $values)) {
+            $values['id_phonebook'] = $this->authorizedScopedTarget(
+                PhoneBook::model(),
+                $values['id_phonebook'] ?? null,
+                't.id_user'
+            );
+        }
+        return $values;
+    }
 
-        $this->paramsFilter[':agfby'] = Yii::app()->session['id_user'];
+    public function beforeDestroy($values)
+    {
+        if (empty($_POST['filter'])) {
+            foreach (array_key_exists(0, $values) ? $values : [$values] as $row) {
+                $this->authorizeNumber($row['id'] ?? null);
+            }
+        }
+        return $values;
+    }
 
-        return $filter;
+    public function checkAgentPermission($values, $namePk)
+    {
+        if (!$this->isNewRecord) {
+            $this->authorizeNumber($values[$namePk] ?? null);
+        }
+    }
+
+    private function authorizeNumber($id)
+    {
+        $this->authorizedScopedTarget($this->abstractModel, $id, self::PHONEBOOK_OWNER);
     }
 
     public function actionCsv()
@@ -133,7 +147,8 @@ class PhoneNumberController extends Controller
             $header[] = $value['header'];
         }
 
-        $sql = "SELECT " . $this->getColumnsFromReport($columns) . " FROM " . $this->abstractModel->tableName() . " t $this->join WHERE $this->filter";
+        $where = $this->scopeFilter($this->filter, $this->paramsFilter);
+        $sql = "SELECT " . $this->getColumnsFromReport($columns) . " FROM " . $this->abstractModel->tableName() . " t $this->join WHERE $where";
 
         $command = Yii::app()->db->createCommand($sql);
         if ((is_array($this->paramsFilter) || is_object($this->paramsFilter)) && count($this->paramsFilter)) {
@@ -216,32 +231,23 @@ class PhoneNumberController extends Controller
             $this->sendError('Access denied for module "{module}".', ['{module}' => $module]);
         }
 
-        # recebe os parametros para o filtro
-        if (isset($_POST['filter']) && strlen($_POST['filter']) > 5) {
-            $filter = $_POST['filter'];
-        } else {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => 'Por favor realizar um filtro para reprocesar',
-            ]);
-            exit;
+        $filter = $_POST['filter'] ?? null;
+        $filter = is_string($filter) ? json_decode($filter) : null;
+        if (!is_array($filter) || !$filter) {
+            $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
         }
-        $filter = $filter ? $this->createCondition(json_decode($filter)) : '';
-
-        if ( ! isset($this->relationFilter['idPhonebook'])) {
-            echo json_encode([
-                $this->nameSuccess => false,
-                $this->nameMsg     => 'Por favor filtre uma agenda para reprocesar',
-            ]);
-            exit;
+        $condition = $this->createCondition($filter);
+        if (empty($this->relationFilter['idPhonebook']['condition'])) {
+            $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
         }
 
-        $this->abstractModel->reprocess($this->relationFilter, $this->paramsFilter);
+        $bookFilter = $this->relationFilter['idPhonebook']['condition'];
+        $scope = $this->scopedUserCondition('idPhonebook.id_user', $this->paramsFilter);
+        $this->abstractModel->reprocess($condition, "($bookFilter) AND ($scope)", $this->paramsFilter);
 
         echo json_encode([
             $this->nameSuccess => true,
-            $this->nameMsg     => 'Números atualizados com successo',
+            $this->nameMsg     => Yii::t('zii', 'Operation was successful.'),
         ]);
-
     }
 }

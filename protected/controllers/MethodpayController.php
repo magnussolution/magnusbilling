@@ -34,6 +34,11 @@ class MethodpayController extends Controller
         ],
     ];
 
+    private const PUBLIC_FIELDS = [
+        'id', 'id_user', 'payment_method', 'show_name', 'country', 'active',
+        'active_agent', 'fee', 'min', 'max', 'showFields', 'idUserusername',
+    ];
+
     public $fieldsInvisibleClient = [
         'pagseguro_TOKEN',
         'P2P_CustomerSiteID',
@@ -105,18 +110,72 @@ class MethodpayController extends Controller
         return $filter;
     }
 
+    public function createCondition($filter)
+    {
+        if (!Yii::app()->session['isAdmin'] && is_array($filter)) {
+            foreach ($filter as $item) {
+                if (isset($item->type) && !$this->isPublicField($item->field ?? null)) {
+                    $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+                }
+            }
+        }
+        return parent::createCondition($filter);
+    }
+
+    public function setSort()
+    {
+        parent::setSort();
+        if (!Yii::app()->session['isAdmin'] && $this->sort !== null && $this->sort !== '') {
+            foreach (explode(',', (string) $this->sort) as $sort) {
+                $field = preg_split('/\s+/', trim($sort), 2)[0];
+                if (!$this->isPublicField($field)) {
+                    $this->sendError('Invalid sorting parameters.', [], 400);
+                }
+            }
+        }
+    }
+
+    public function getColumnsFromReport($columns, $fieldGroup = null, $type = 'csv')
+    {
+        if (!Yii::app()->session['isAdmin']) {
+            foreach ($columns as $column) {
+                if (!$this->isPublicField($column['dataIndex'] ?? null)) {
+                    $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+                }
+            }
+            if ($fieldGroup !== null && $fieldGroup !== '' && !$this->isPublicField($fieldGroup)) {
+                $this->sendError('Invalid request parameters. Check the submitted values.', [], 400);
+            }
+        }
+        return parent::getColumnsFromReport($columns, $fieldGroup, $type);
+    }
+
+    private function isPublicField($field)
+    {
+        if (!is_string($field)) {
+            return false;
+        }
+        if ($field === 'idUser.username') {
+            return true;
+        }
+        return in_array(preg_replace('/^t\./', '', $field), self::PUBLIC_FIELDS, true);
+    }
+
     public function setAttributesModels($attributes, $models)
     {
+        $session = Yii::app()->session;
         foreach ($attributes as $key => $attribute) {
-            if (!empty(Yii::app()->session['isAgent']) && (int) $attribute['id_user'] !== (int) Yii::app()->session['id_user']) {
-                unset($attributes[$key]['proxypay_key']);
+            $ownsMethod = $session['isAgent'] && (int) $session['id_user'] > 0
+                && (int) $attribute['id_user'] === (int) $session['id_user'];
+            if (!$session['isAdmin'] && !$ownsMethod) {
+                $attributes[$key] = array_intersect_key($attribute, array_flip(self::PUBLIC_FIELDS));
             }
             if (strtolower((string) $attribute['payment_method']) !== 'paghiper') {
                 continue;
             }
 
             $showFields = array_filter(explode(',', (string) $attribute['showFields']));
-            if (! in_array('client_id', $showFields, true)) {
+            if (!in_array('client_id', $showFields, true)) {
                 $showFields[] = 'client_id';
             }
             $attributes[$key]['showFields'] = implode(',', $showFields);
