@@ -32,6 +32,9 @@ migration instructions remain authoritative for deployment.
   reseller and direct customer charges.
 - Fix PHP 8 errors that made `call0800Web/callback`, `sms/send`, and
   `buyCredit/method` with the `l` parameter return HTTP 500.
+- Refund the unused share of the paid period when a service is cancelled. The
+  refund used the number of days in the month of cancellation, so it was too
+  low or too high when the paid period had a different length.
 - Restrict inbound identification to the provider IP for static PJSIP trunks
   with `insecure=invite`, preserving outbound authentication and registration
   and keeping dynamic gateways authenticated.
