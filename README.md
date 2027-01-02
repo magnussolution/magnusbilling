@@ -1,178 +1,62 @@
-# MagnusBilling 8
+# MagnusBilling — A New Chapter / Uma nova fase / Una nueva etapa
 
-Open-source billing, routing, and management platform for VoIP providers,
-call shops, and telephony services.
+**Official announcement · Janeiro / Enero / January 2027**
 
-MagnusBilling 8 combines a web administration panel, a billing engine, and
-Asterisk integration. New installations use **Asterisk 20** and **PJSIP**.
+[English](#english) | [Português](#português) | [Español](#español)
 
-> [!IMPORTANT]
-> MagnusBilling 8 must be installed on a clean, dedicated server. Migrating
-> from MagnusBilling 7 is a side-by-side migration, not an in-place upgrade.
+## English
 
-## What MagnusBilling provides
+After many years of developing and maintaining MagnusBilling as an open-source project, we are introducing a new subscription-based business model to ensure the sustainability, security and continued evolution of the platform.
 
-- prepaid and postpaid customer billing;
-- rates, rate plans, trunks, providers, and call routing;
-- SIP/PJSIP accounts, DIDs, IVRs, queues, callbacks, and calling cards;
-- call detail records, reports, invoices, refills, and vouchers;
-- campaigns, call-shop operation, and reseller administration;
-- payment, messaging, and external-system integrations;
-- a web API and scheduled background processing.
+### USD 40/month per server
 
-The exact modules available depend on the installation, configuration, and
-licensed extensions.
+- Official MagnusBilling installation
+- All commercial plugins and modules included
+- High-performance native C billing engine
+- Software updates and security fixes
+- Access to official documentation
 
-## Supported platform
+New free official installations and public development are being discontinued. Previously released open-source versions remain governed by their original licenses. Existing paying customers retain their current commercial conditions. Specialized human technical support is available separately.
 
-The installer currently recognizes:
+**Request installation:** [Telegram @magnussolution](https://t.me/magnussolution)
 
-- Debian 11, 12, and 13;
-- Ubuntu LTS 22.04, 24.04, and 26.04.
+## Português
 
-The runtime includes PHP, MariaDB, Apache, Asterisk 20, PJSIP, Fail2ban, and
-host firewall configuration. A fresh virtual machine or dedicated server is
-strongly recommended.
+Após muitos anos de desenvolvimento e manutenção do MagnusBilling como projeto de código aberto, estamos iniciando um novo modelo comercial por assinatura para garantir a sustentabilidade, a segurança e a evolução contínua da plataforma.
 
-## Install
+### USD 40 por mês, por servidor
 
-Connect to the new server as `root`, then run:
+- Instalação oficial do MagnusBilling
+- Todos os plugins e módulos comerciais incluídos
+- Aplicação de billing de alto desempenho em C
+- Atualizações de software e correções de segurança
+- Acesso à documentação oficial
 
-```bash
-curl -O https://raw.githubusercontent.com/magnussolution/magnusbilling/source/script/install.sh
-bash install.sh
-```
+As novas instalações gratuitas oficiais e o desenvolvimento público estão sendo descontinuados. As versões de código aberto anteriormente distribuídas permanecem sujeitas às suas licenças originais. Os clientes pagantes atuais mantêm suas condições comerciais. O suporte técnico humano especializado é contratado separadamente.
 
-The server may restart when installation finishes. Open `http://SERVER_IP` and
-sign in with the initial credentials shown by the installer. A standard new
-installation starts with:
+**Solicitar instalação:** [Telegram @magnussolution](https://t.me/magnussolution)
 
-```text
-Username: root
-Password: magnus
-```
+## Español
 
-Change this password immediately and limit panel and SSH access to trusted
-networks.
+Después de muchos años de desarrollo y mantenimiento de MagnusBilling como proyecto de código abierto, iniciamos un nuevo modelo comercial por suscripción para garantizar la sostenibilidad, la seguridad y la evolución continua de la plataforma.
 
-For validation steps and troubleshooting, read the
-[installation guide](wiki/en/get_started/quick_install.rst).
+### USD 40 al mes por servidor
 
-## Migrating from MagnusBilling 7
+- Instalación oficial de MagnusBilling
+- Todos los plugins y módulos comerciales incluidos
+- Motor de facturación de alto rendimiento en C
+- Actualizaciones de software y correcciones de seguridad
+- Acceso a la documentación oficial
 
-Do not install version 8 over a version 7 server. Provision a new supported
-server, take verified backups, migrate the database, and review every trunk and
-endpoint after conversion from `chan_sip` to PJSIP.
+Se discontinuarán las nuevas instalaciones oficiales gratuitas y el desarrollo público. Las versiones de código abierto distribuidas anteriormente siguen sujetas a sus licencias originales. Los clientes de pago actuales conservan sus condiciones comerciales. El soporte técnico humano especializado se contrata por separado.
 
-Follow the complete
-[MagnusBilling 7 to 8 migration guide](wiki/en/get_started/migrate_from_mb7.rst)
-and review the [release lifecycle](wiki/en/lifecycle.rst) before scheduling
-production downtime.
+**Solicitar instalación:** [Telegram @magnussolution](https://t.me/magnussolution)
 
-## Architecture
+---
 
-```text
-Browser / API clients
-        |
-Apache + PHP
-        |
-Yii 1 web application ---- MariaDB
-        |                     |
-        +---- AMI / AGI ------+
-                 |
-          Asterisk 20 / PJSIP
-                 |
-       carriers and SIP devices
-```
+**Official websites / Sites oficiais / Sitios oficiales**
 
-The administration interface is built with Ext JS 6. The PHP backend uses
-Yii 1, reads its database connection from
-`/etc/asterisk/res_config_mysql.conf`, and communicates with Asterisk through
-AMI, AGI, and generated configuration.
+- https://magnusbilling.org
+- https://magnussolution.com
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for component boundaries and important
-entry points.
-
-## Repository map
-
-| Path | Purpose |
-| --- | --- |
-| `app/`, `classic/`, `modern/` | Ext JS application, views, and themes |
-| `protected/controllers/` | HTTP and API controllers |
-| `protected/models/` | Yii models and domain persistence |
-| `protected/components/` | Billing, telephony, integration, and shared services |
-| `protected/commands/` | Scheduled and administrative console commands |
-| `resources/asterisk/` | AGI runtime and Asterisk integration |
-| `resources/locale/` | User-interface translations |
-| `script/` | installer, database schema, migration, and system configuration |
-| `protected/tests/` | PHP test suites |
-| `wiki/` | source for the project documentation and GitHub wiki |
-
-## Development
-
-This is a system-level application whose full runtime depends on Asterisk,
-MariaDB, Apache, and Linux configuration. Use an isolated development
-environment; never test installer or telephony changes on a production server.
-
-The Ext JS application is built with Sencha Cmd 6.2:
-
-```bash
-sencha app build development
-sencha app build production
-```
-
-PHP unit tests use PHPUnit. When PHPUnit is available, run an individual suite
-from the repository root, for example:
-
-```bash
-phpunit protected/tests/unit/PjsipIpAuthenticationProbeTest.php
-```
-
-Test files under `protected/tests/` also include focused executable regression
-suites. Run the tests relevant to the code you change and describe any
-environment-dependent checks in the pull request.
-
-Detailed contributor setup, standards, and the pull-request checklist are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Documentation
-
-- [Project definition and roadmap](PROJECT.md)
-- [Architecture](ARCHITECTURE.md)
-- [User and administrator wiki](wiki/en/index.rst)
-- [What's new in MB8](wiki/en/whats_new_mb8.rst)
-- [Support](SUPPORT.md)
-- [Security policy](SECURITY.md)
-- [Changelog](CHANGELOG.md)
-
-## Community and support
-
-Use [GitHub Issues](https://github.com/magnussolution/magnusbilling/issues) for
-reproducible bugs and feature proposals. Use the channels listed in
-[SUPPORT.md](SUPPORT.md) for installation and configuration questions.
-
-Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security
-vulnerabilities must be reported privately as described in
-[SECURITY.md](SECURITY.md), not in a public issue.
-
-## Contributing
-
-Contributions are welcome. Before opening a pull request:
-
-1. read [CONTRIBUTING.md](CONTRIBUTING.md);
-2. search existing issues and pull requests;
-3. keep changes focused and include tests or a verification procedure;
-4. update English documentation for user-visible behavior.
-
-## License
-
-MagnusBilling is distributed under the
-[GNU Lesser General Public License v3.0](LICENSE).
-
-## Maintainer and acknowledgements
-
-MagnusBilling was created by
-[Adilson Magnus](https://github.com/magnussolution) / MagnusSolution.
-See the repository
-[contributors](https://github.com/magnussolution/magnusbilling/contributors)
-for everyone who has helped improve the project.
+**Magnus — Founder and Developer of MagnusBilling**
