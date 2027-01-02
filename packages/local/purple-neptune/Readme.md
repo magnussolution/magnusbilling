@@ -1,2 +1,0 @@
-# purple-neptune - Read Me
-

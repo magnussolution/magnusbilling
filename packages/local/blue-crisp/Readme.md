@@ -1,2 +1,0 @@
-# blue-crisp - Read Me
-

@@ -1,2 +1,0 @@
-# gray-triton - Read Me
-

@@ -1,2 +1,0 @@
-# purple-triton - Read Me
-

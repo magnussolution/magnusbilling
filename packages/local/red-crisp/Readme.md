@@ -1,2 +1,0 @@
-# red-crisp - Read Me
-

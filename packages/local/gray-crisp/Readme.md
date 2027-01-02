@@ -1,2 +1,0 @@
-# gray-crisp - Read Me
-

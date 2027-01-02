@@ -1,2 +1,0 @@
-# purple-crisp - Read Me
-

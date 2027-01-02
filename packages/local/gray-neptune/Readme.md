@@ -1,2 +1,0 @@
-# gray-neptune - Read Me
-

@@ -1,2 +1,0 @@
-# green-triton - Read Me
-

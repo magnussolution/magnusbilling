@@ -1,2 +1,0 @@
-# yellow-crisp - Read Me
-
